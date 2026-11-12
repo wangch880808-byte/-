@@ -11,6 +11,7 @@
     <main class="stage">
       <SlidePreview
         class="slide"
+        size="stage"
         :preview-url="snapshot?.previewUrl"
         :page-no="pageNo"
         empty-text="公开课件页（不含教师备注与未公布答案）"
@@ -27,7 +28,12 @@
             {{ String.fromCharCode(65 + index) }}. {{ option }}
           </li>
         </ul>
-        <p v-if="publishedHint" class="published">{{ publishedHint }}</p>
+        <div v-if="publishedAnswer" class="published-block">
+          <p class="published-label">参考答案（已公布）</p>
+          <p class="published">{{ publishedAnswer }}</p>
+          <p v-if="publishedExplanation" class="explanation">{{ publishedExplanation }}</p>
+        </div>
+        <p v-else-if="openActivity.status === 'CLOSED'" class="published">活动已关闭</p>
       </section>
       <p v-else class="activity muted">当前没有公开活动</p>
     </main>
@@ -44,7 +50,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useClassroomSync } from '@/composables/useClassroomSync'
-import { KIND_TEXT, statusText } from '@/utils/classroom'
+import { KIND_TEXT, formatAnswer, statusText } from '@/utils/classroom'
 import SlidePreview from '@/components/education/SlidePreview.vue'
 import ActivityCountdown from '@/components/education/ActivityCountdown.vue'
 
@@ -52,7 +58,6 @@ const route = useRoute()
 const sessionId = computed(() => route.query.sessionId)
 const snapshot = ref(null)
 const now = ref(new Date())
-const publishedHint = ref('')
 
 const { online, start, pull } = useClassroomSync({
   getSessionId: () => sessionId.value,
@@ -60,11 +65,6 @@ const { online, start, pull } = useClassroomSync({
   onSnapshot: data => {
     snapshot.value = data
     now.value = new Date()
-    const question = data?.openActivity?.question || {}
-    // 公开视图不应出现 correctOption / answer；若误带则不展示。
-    publishedHint.value = question.answer || question.correctOption
-      ? ''
-      : (data?.openActivity?.status === 'CLOSED' ? '活动已关闭' : '')
   }
 })
 
@@ -72,6 +72,14 @@ const status = computed(() => snapshot.value?.status || 'PLANNED')
 const pageNo = computed(() => snapshot.value?.pageNo || 1)
 const openActivity = computed(() => snapshot.value?.openActivity || null)
 const options = computed(() => Array.isArray(openActivity.value?.question?.options) ? openActivity.value.question.options : [])
+const publishedAnswer = computed(() => {
+  const question = openActivity.value?.question
+  if (!question) return ''
+  if (question.answer != null && question.answer !== '') return formatAnswer(question.answer)
+  if (question.correctOption != null && question.correctOption !== '') return formatAnswer(question.correctOption)
+  return ''
+})
+const publishedExplanation = computed(() => openActivity.value?.question?.explanation || '')
 const timeText = computed(() => now.value.toLocaleTimeString('zh-CN'))
 
 onMounted(() => {
@@ -124,6 +132,13 @@ onMounted(() => {
 }
 .stem { font-size: 20px; line-height: 1.6; margin: 0 0 12px; }
 .options { margin: 0; padding-left: 22px; font-size: 18px; line-height: 1.8; }
-.published { margin: 12px 0 0; color: #93c5fd; }
+.published-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #334155;
+}
+.published-label { margin: 0 0 6px; color: #94a3b8; font-size: 14px; }
+.published { margin: 0; color: #93c5fd; font-size: 20px; }
+.explanation { margin: 8px 0 0; color: #cbd5e1; font-size: 16px; line-height: 1.6; }
 .muted { color: #64748b; font-size: 18px; }
 </style>

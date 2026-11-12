@@ -74,7 +74,7 @@
 </template>
 
 <script setup name="EduStudentCourseDetail">
-import { defineAsyncComponent, ref, computed, onMounted } from 'vue'
+import { defineAsyncComponent, ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getCourse } from '@/api/education/course'
 import { eduErrorText } from '@/api/education/http'
@@ -94,7 +94,13 @@ const fatal = ref(false)
 const fatalText = ref('')
 const fatalTitle = ref('无法打开课程')
 const course = ref({})
-const activeTab = ref('outline')
+const allowedTabs = new Set(['outline', 'material', 'prepare', 'classroom', 'homework', 'stat', 'ai'])
+const activeTab = ref(allowedTabs.has(String(route.query.tab || '')) ? String(route.query.tab) : 'outline')
+
+watch(() => route.query.tab, (tab) => {
+  const next = String(tab || '')
+  if (allowedTabs.has(next)) activeTab.value = next
+})
 
 const bindingId = computed(() => {
   const courseSpaceId = String(course.value.id || '')

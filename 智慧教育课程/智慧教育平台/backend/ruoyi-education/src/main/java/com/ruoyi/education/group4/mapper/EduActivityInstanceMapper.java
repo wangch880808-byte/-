@@ -13,6 +13,11 @@ public interface EduActivityInstanceMapper
 
     List<EduActivityInstance> selectOpenByBindingId(@Param("bindingId") Long bindingId);
 
+    /**
+     * 快照用活动：进行中，或已关闭且已公布答案（投影/学生可看公开结果）。
+     */
+    List<EduActivityInstance> selectSnapshotByBindingId(@Param("bindingId") Long bindingId);
+
     List<EduActivityInstance> selectOpenBySessionId(@Param("sessionId") Long sessionId);
 
     int insert(EduActivityInstance instance);

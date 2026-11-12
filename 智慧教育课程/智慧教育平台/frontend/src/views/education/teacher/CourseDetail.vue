@@ -170,7 +170,7 @@
 </template>
 
 <script setup name="EduTeacherCourseDetail">
-import { defineAsyncComponent, ref, computed, getCurrentInstance, onMounted } from 'vue'
+import { defineAsyncComponent, ref, computed, getCurrentInstance, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getCourse, changeCourseStatus, bindCourseClass, unbindCourseClass } from '@/api/education/course'
 import { listMyTeachingClass, listClassMembers } from '@/api/education/teachingClass'
@@ -196,7 +196,13 @@ const errorText = ref('')
 const fatal = ref(false)
 const fatalText = ref('')
 const course = ref({})
-const activeTab = ref('outline')
+const allowedTabs = new Set(['outline', 'studio', 'prepare', 'classroom', 'homework', 'stat', 'ai'])
+const activeTab = ref(allowedTabs.has(String(route.query.tab || '')) ? String(route.query.tab) : 'outline')
+
+watch(() => route.query.tab, (tab) => {
+  const next = String(tab || '')
+  if (allowedTabs.has(next)) activeTab.value = next
+})
 
 const bindingId = computed(() => {
   const selected = context.current

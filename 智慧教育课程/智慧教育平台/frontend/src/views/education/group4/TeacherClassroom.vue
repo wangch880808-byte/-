@@ -27,7 +27,7 @@
 
     <el-empty v-if="!loading && !sessionId" description="当前没有进行中的课堂" />
 
-    <el-card v-else shadow="never">
+    <el-card v-else shadow="never" class="console-card">
       <template #header>
         <div class="card-head">
           <span>课堂教学控制台</span>
@@ -39,22 +39,22 @@
       </template>
       <p class="muted">会话 {{ sessionId || '—' }}</p>
 
-      <el-row :gutter="12">
-        <el-col :xs="24" :md="12">
-          <el-card shadow="never" class="inner">
+      <div class="console-body">
+        <section class="stage">
+          <div class="stage-head">
             <h4>课件演示</h4>
-            <SlidePreview :preview-url="snapshot?.previewUrl" :page-no="pageNo" />
-            <p class="muted">{{ prep?.resourceTitle || '课件' }}（共 {{ totalPages }} 页）</p>
-            <el-space wrap>
-              <el-button :disabled="pageNo <= 1 || status !== 'RUNNING'" :loading="busy === 'prev'" @click="turn(-1)">上一页</el-button>
-              <el-button :disabled="pageNo >= totalPages || status !== 'RUNNING'" :loading="busy === 'next'" @click="turn(1)">下一页</el-button>
-              <el-button :disabled="!sessionId || status === 'PLANNED'" @click="openProjection">投影</el-button>
-            </el-space>
-          </el-card>
-        </el-col>
+            <p class="muted stage-meta">{{ prep?.resourceTitle || '课件' }}（共 {{ totalPages }} 页 · 第 {{ pageNo }} 页）</p>
+          </div>
+          <SlidePreview class="stage-preview" size="stage" :preview-url="snapshot?.previewUrl" :page-no="pageNo" />
+          <el-space wrap class="stage-actions">
+            <el-button :disabled="pageNo <= 1 || status !== 'RUNNING'" :loading="busy === 'prev'" @click="turn(-1)">上一页</el-button>
+            <el-button :disabled="pageNo >= totalPages || status !== 'RUNNING'" :loading="busy === 'next'" @click="turn(1)">下一页</el-button>
+            <el-button :disabled="!sessionId || status === 'PLANNED'" @click="openProjection">投影</el-button>
+          </el-space>
+        </section>
 
-        <el-col :xs="24" :md="12">
-          <el-card shadow="never" class="inner">
+        <section class="tools">
+          <el-card shadow="never" class="tool-card">
             <h4>课堂控制</h4>
             <el-space wrap>
               <el-button :disabled="status !== 'RUNNING'" :loading="busy === 'pause'" @click="pause">暂停</el-button>
@@ -63,7 +63,7 @@
             </el-space>
           </el-card>
 
-          <el-card shadow="never" class="inner">
+          <el-card shadow="never" class="tool-card">
             <h4>课堂活动</h4>
             <el-space wrap>
               <el-button :disabled="status !== 'RUNNING'" :loading="busy === 'checkin'" @click="startCheckin">发起签到</el-button>
@@ -108,7 +108,7 @@
             </div>
           </el-card>
 
-          <el-card shadow="never" class="inner">
+          <el-card shadow="never" class="tool-card">
             <h4>教师私有区</h4>
             <p class="muted">备注、未公布答案、名单统计只在此显示，不进入投影与学生公开载荷。</p>
             <template v-if="openQuiz?.question">
@@ -118,8 +118,8 @@
             </template>
             <p v-else class="muted">当前没有带答案的随堂题。</p>
           </el-card>
-        </el-col>
-      </el-row>
+        </section>
+      </div>
     </el-card>
   </div>
 </template>
@@ -300,14 +300,77 @@ onBeforeUnmount(stop)
 </script>
 
 <style scoped>
-.classroom-page { display: flex; flex-direction: column; gap: 12px; }
-.start-card { margin-bottom: 0; }
+.classroom-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: calc(100vh - 168px);
+}
+.start-card { margin-bottom: 0; flex-shrink: 0; }
+.console-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.console-card :deep(.el-card__body) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.console-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+.stage {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 420px;
+  padding: 16px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  background: #fff;
+}
+.stage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.stage-head h4,
+.tool-card h4 {
+  margin: 0;
+}
+.stage-meta { margin: 0; }
+.stage-preview { flex: 1; min-height: 0; }
+.stage-actions { flex-shrink: 0; }
+.tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  flex-shrink: 0;
+}
+.tool-card {
+  height: 100%;
+  margin: 0;
+}
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .head-meta { display: flex; gap: 8px; align-items: center; }
 .muted { color: #6b7280; margin: 0 0 8px; }
 .hint { margin-top: 12px; }
-.inner { margin-bottom: 12px; }
-.activity-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.activity-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow: auto; }
 .activity-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 12px; background: #f7f9fc; border-radius: 6px; font-size: 13px; }
 .activity-meta { color: #6b7280; margin-top: 4px; }
+
+@media (max-width: 992px) {
+  .tools { grid-template-columns: 1fr; }
+  .stage { min-height: 320px; }
+}
 </style>

@@ -39,6 +39,21 @@
         order by id
     </select>
 
+    <select id="selectSnapshotByBindingId" resultMap="EduActivityInstanceResult">
+        select id, binding_id, teaching_class_id, course_space_id, session_id, template_id,
+               activity_kind, title, question_id, question_version_id,
+               opens_at, closes_at, answer_opens_at, status, created_by_user_id, created_at
+        from edu_activity_instance
+        where binding_id = #{bindingId}
+          and (
+                status = 'OPEN'
+                or (status = 'CLOSED' and answer_opens_at is not null and answer_opens_at &lt;= utc_timestamp(3))
+              )
+        order by
+            case when status = 'OPEN' then 0 else 1 end,
+            id desc
+    </select>
+
     <select id="selectOpenBySessionId" resultMap="EduActivityInstanceResult">
         select id, binding_id, teaching_class_id, course_space_id, session_id, template_id,
                activity_kind, title, question_id, question_version_id,

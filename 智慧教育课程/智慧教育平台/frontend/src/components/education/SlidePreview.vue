@@ -1,5 +1,5 @@
 <template>
-  <div class="slide-preview">
+  <div class="slide-preview" :class="{ 'is-stage': size === 'stage' }">
     <img v-if="objectUrl" :src="objectUrl" alt="课件预览" />
     <div v-else class="fallback">
       <span class="page-no">第 {{ pageNo || '—' }} 页</span>
@@ -14,7 +14,8 @@ import { fetchPreviewObjectUrl } from '@/api/education/classroom'
 const props = defineProps({
   previewUrl: { type: String, default: '' },
   pageNo: { type: [Number, String], default: 1 },
-  emptyText: { type: String, default: '课件预览暂不可用，页码仍按服务端快照同步' }
+  emptyText: { type: String, default: '课件预览暂不可用，页码仍按服务端快照同步' },
+  size: { type: String, default: 'default' }
 })
 
 const objectUrl = ref('')
@@ -46,11 +47,21 @@ onBeforeUnmount(() => {
   overflow: hidden;
   margin-bottom: 12px;
 }
+.slide-preview.is-stage {
+  flex: 1;
+  min-height: 360px;
+  height: 100%;
+  margin-bottom: 0;
+}
 .slide-preview img {
   max-width: 100%;
   max-height: 360px;
   object-fit: contain;
   display: block;
+}
+.slide-preview.is-stage img {
+  max-height: min(62vh, 720px);
+  width: auto;
 }
 .fallback {
   display: flex;

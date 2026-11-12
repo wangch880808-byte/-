@@ -290,7 +290,7 @@ public class ClassroomSessionServiceImpl implements IClassroomSessionService
                 snapshot.setPreviewUrl(resourceAccessPort.buildPreviewUrlPath(session.getBindingId(), projection.getResourceVersionId(), projection.getPageNo()));
             }
         }
-        List<EduActivityInstance> openActivities = activityInstanceMapper.selectOpenByBindingId(session.getBindingId());
+        List<EduActivityInstance> openActivities = activityInstanceMapper.selectSnapshotByBindingId(session.getBindingId());
         List<OpenActivitySummary> summaries = buildActivitySummaries(openActivities, view);
         snapshot.setOpenActivities(summaries);
         if (!summaries.isEmpty())
@@ -330,7 +330,12 @@ public class ClassroomSessionServiceImpl implements IClassroomSessionService
         List<OpenActivitySummary> summaries = new ArrayList<>();
         for (EduActivityInstance activity : activities)
         {
-            if (!ActivityStatus.OPEN.name().equals(activity.getStatus()))
+            boolean open = ActivityStatus.OPEN.name().equals(activity.getStatus());
+            boolean answerPublished = activity.getAnswerOpensAt() != null
+                    && !new Date().before(activity.getAnswerOpensAt());
+            boolean publishedClosed = ActivityStatus.CLOSED.name().equals(activity.getStatus()) && answerPublished;
+            // 快照保留进行中活动；已关闭但已公布答案的活动仍给投影/学生展示公开结果。
+            if (!open && !publishedClosed)
             {
                 continue;
             }
@@ -345,8 +350,6 @@ public class ClassroomSessionServiceImpl implements IClassroomSessionService
             {
                 // 答案只在「教师视图」或「已到公布时间」(publish-result) 时下发，
                 // 其余情况一律走不含 answer/explanation 的公开快照。
-                boolean answerPublished = activity.getAnswerOpensAt() != null
-                        && !new Date().before(activity.getAnswerOpensAt());
                 if (view == SnapshotView.TEACHER || answerPublished)
                 {
                     summary.setQuestion(resourceAccessPort.getQuestionTeacherSnapshot(
