@@ -2,6 +2,7 @@ package com.ruoyi.web.controller.education;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
@@ -15,77 +16,95 @@ import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.core.domain.model.OrganizationScope;
-import org.junit.jupiter.api.AfterEach;
+import com.ruoyi.common.exception.OrganizationScopeException;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 
 class OrganizationScopeServiceImplTest {
     private final EduSchoolScope schoolScope = mock(EduSchoolScope.class);
     private final OrganizationScopeServiceImpl service = new OrganizationScopeServiceImpl(schoolScope);
 
-    @AfterEach
-    void clearContext() {
-        SecurityContextHolder.clearContext();
-    }
-
     @Test
     void returnsNoneWhenNoOrganizationVisible() {
-        authenticate(2L, 11L, role(2L, Constants.Dept.DATA_SCOPE_CUSTOM));
+        LoginUser loginUser = loginUser(2L, 11L, role(2L, Constants.Dept.DATA_SCOPE_CUSTOM));
         when(schoolScope.visibleDepartments("education:overview:admin")).thenReturn(List.of());
-        when(schoolScope.schools(anyList())).thenReturn(List.of());
         when(schoolScope.schoolIdOf(11L)).thenReturn(1L);
 
-        OrganizationScope scope = service.currentScope("education:overview:admin");
+        OrganizationScope scope = service.currentScope(loginUser, "education:overview:admin");
 
         assertEquals(OrganizationScope.TYPE_NONE, scope.getScopeType());
         assertFalse(scope.isAllSchools());
-        assertTrue(scope.getSchoolIds().isEmpty());
+        assertTrue(scope.getAttributionSchoolIds().isEmpty());
         assertTrue(scope.getOrganizationIds().isEmpty());
     }
 
     @Test
     void returnsAllForSuperAdmin() {
-        authenticate(1L, 1L, role(1L, Constants.Dept.DATA_SCOPE_ALL));
+        LoginUser loginUser = loginUser(1L, 1L, role(1L, Constants.Dept.DATA_SCOPE_ALL));
         SysDept school = dept(1L, 0L, "0");
         when(schoolScope.visibleDepartments("education:overview:admin")).thenReturn(List.of(school));
         when(schoolScope.schools(anyList())).thenReturn(List.of(school));
         when(schoolScope.schoolIdOf(1L)).thenReturn(1L);
 
-        OrganizationScope scope = service.currentScope("education:overview:admin");
+        OrganizationScope scope = service.currentScope(loginUser, "education:overview:admin");
 
         assertEquals(OrganizationScope.TYPE_ALL, scope.getScopeType());
         assertTrue(scope.isAllSchools());
-        assertEquals(List.of(1L), scope.getSchoolIds());
+        assertEquals(List.of(1L), scope.getAttributionSchoolIds());
         assertEquals(List.of(1L), scope.getOrganizationIds());
     }
 
     @Test
     void returnsOrganizationIdsForNormalAdmin() {
-        authenticate(2L, 11L, role(2L, Constants.Dept.DATA_SCOPE_DEPT));
+        LoginUser loginUser = loginUser(2L, 11L, role(2L, Constants.Dept.DATA_SCOPE_DEPT));
         SysDept school = dept(1L, 0L, "0");
         SysDept college = dept(11L, 1L, "0,1");
         when(schoolScope.visibleDepartments("education:overview:admin")).thenReturn(List.of(school, college));
         when(schoolScope.schools(anyList())).thenReturn(List.of(school));
         when(schoolScope.schoolIdOf(11L)).thenReturn(1L);
 
-        OrganizationScope scope = service.currentScope("education:overview:admin");
+        OrganizationScope scope = service.currentScope(loginUser, "education:overview:admin");
 
         assertEquals(OrganizationScope.TYPE_DEPT, scope.getScopeType());
         assertFalse(scope.isAllSchools());
         assertEquals(Long.valueOf(1L), scope.getSchoolId());
-        assertEquals(List.of(1L), scope.getSchoolIds());
+        assertEquals(List.of(1L), scope.getAttributionSchoolIds());
         assertEquals(List.of(1L, 11L), scope.getOrganizationIds());
     }
 
-    private void authenticate(Long userId, Long deptId, SysRole role) {
+    @Test
+    void returnsSelfWithoutExpandingToSchool() {
+        LoginUser loginUser = loginUser(2L, 11L, role(2L, Constants.Dept.DATA_SCOPE_SELF));
+        when(schoolScope.visibleDepartments("education:overview:admin")).thenReturn(List.of());
+        when(schoolScope.schools(anyList())).thenReturn(List.of());
+        when(schoolScope.schoolIdOf(11L)).thenReturn(1L);
+
+        OrganizationScope scope = service.currentScope(loginUser, "education:overview:admin");
+
+        assertEquals(OrganizationScope.TYPE_SELF, scope.getScopeType());
+        assertFalse(scope.isAllSchools());
+        assertEquals(List.of(11L), scope.getOrganizationIds());
+        assertEquals(List.of(1L), scope.getAttributionSchoolIds());
+    }
+
+    @Test
+    void doesNotTurnQueryFailureIntoEmptyScope() {
+        LoginUser loginUser = loginUser(2L, 11L, role(2L, Constants.Dept.DATA_SCOPE_DEPT));
+        when(schoolScope.visibleDepartments("education:overview:admin"))
+                .thenThrow(new RuntimeException("db down"));
+
+        OrganizationScopeException exception = assertThrows(OrganizationScopeException.class,
+                () -> service.currentScope(loginUser, "education:overview:admin"));
+
+        assertTrue(exception.getMessage().contains("组织范围查询失败"));
+        assertTrue(exception.getCause() instanceof RuntimeException);
+    }
+
+    private LoginUser loginUser(Long userId, Long deptId, SysRole role) {
         SysUser user = new SysUser();
         user.setUserId(userId);
         user.setDeptId(deptId);
         user.setRoles(List.of(role));
-        LoginUser loginUser = new LoginUser(userId, deptId, user, Set.of());
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(loginUser, null, null));
+        return new LoginUser(userId, deptId, user, Set.of());
     }
 
     private SysRole role(Long roleId, String dataScope) {

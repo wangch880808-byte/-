@@ -1,5 +1,6 @@
 package com.ruoyi.common.core.service;
 
+import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.core.domain.model.OrganizationScope;
 
 /**
@@ -10,10 +11,23 @@ import com.ruoyi.common.core.domain.model.OrganizationScope;
  */
 public interface OrganizationScopeService {
     /**
-     * 返回当前登录账号在指定权限下可访问的学校/组织范围。
+     * 返回指定登录账号在指定权限下可访问的学校/组织范围。
      *
-     * <p>建议管理员教学指标传入 {@code education:overview:admin}。实现会按该权限应用
-     * 当前账号角色的若依数据权限。</p>
+     * <p>异步线程必须使用该方法并显式传入登录时保存的 {@link LoginUser}，
+     * 不能依赖请求线程的 {@code SecurityContext} 或 {@code PermissionContextHolder}。</p>
+     *
+     * <p>权限范围查询失败时抛出 {@code OrganizationScopeException}，调用方必须按“暂不可用”处理，
+     * 不能当成空范围或零值。</p>
+     *
+     * @param loginUser  登录身份
+     * @param permission 权限串，例如 {@code education:overview:admin}
+     * @return 组织范围；不会返回 {@code null}
+     */
+    OrganizationScope currentScope(LoginUser loginUser, String permission);
+
+    /**
+     * 当前请求线程的便捷方法，仅供同步请求使用；异步线程请使用
+     * {@link #currentScope(LoginUser, String)}。
      *
      * @param permission 权限串，例如 {@code education:overview:admin}
      * @return 组织范围；不会返回 {@code null}

@@ -8,8 +8,8 @@ import java.util.List;
  * 当前登录账号在指定权限下可访问的组织范围。
  *
  * <p>{@code organizationIds} 是数据过滤的最终依据，对应 {@code sys_dept.dept_id}；
- * 业务表的 {@code organization_id} 直接引用该值。{@code schoolIds} 只用于学校选择或展示，
- * 不能只用它过滤，否则会放大 {@code DEPT}、{@code DEPT_AND_CHILD}、{@code SELF} 的范围。</p>
+ * 业务表的 {@code organization_id} 直接引用该值。{@code attributionSchoolIds} 只用于
+ * 归属识别或展示，不能作为授权过滤条件，否则会把只授权某学院的账号放大成整校权限。</p>
  */
 public class OrganizationScope implements Serializable {
     private static final long serialVersionUID = 1L;
@@ -33,8 +33,8 @@ public class OrganizationScope implements Serializable {
     /** 当前登录账号所属部门对应的学校根部门 ID，无法归属学校时为空。 */
     private Long schoolId;
 
-    /** 可访问的学校根部门 ID，按学校排序；空列表表示没有可访问学校。 */
-    private List<Long> schoolIds = new ArrayList<>();
+    /** 可访问组织归属的学校根部门 ID，仅用于归属识别；空列表表示没有归属学校。 */
+    private List<Long> attributionSchoolIds = new ArrayList<>();
 
     /** 可访问的组织部门 ID，业务过滤使用该集合。 */
     private List<Long> organizationIds = new ArrayList<>();
@@ -64,12 +64,12 @@ public class OrganizationScope implements Serializable {
         this.schoolId = schoolId;
     }
 
-    public List<Long> getSchoolIds() {
-        return schoolIds;
+    public List<Long> getAttributionSchoolIds() {
+        return attributionSchoolIds;
     }
 
-    public void setSchoolIds(List<Long> schoolIds) {
-        this.schoolIds = schoolIds == null ? new ArrayList<>() : schoolIds;
+    public void setAttributionSchoolIds(List<Long> attributionSchoolIds) {
+        this.attributionSchoolIds = attributionSchoolIds == null ? new ArrayList<>() : attributionSchoolIds;
     }
 
     public List<Long> getOrganizationIds() {
