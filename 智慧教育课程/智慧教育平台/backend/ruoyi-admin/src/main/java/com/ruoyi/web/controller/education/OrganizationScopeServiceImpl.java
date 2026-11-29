@@ -1,5 +1,6 @@
 package com.ruoyi.web.controller.education;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -7,6 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import com.ruoyi.common.constant.Constants;
+import com.ruoyi.common.constant.SysDeptType;
 import com.ruoyi.common.constant.UserConstants;
 import com.ruoyi.common.core.domain.entity.SysDept;
 import com.ruoyi.common.core.domain.entity.SysRole;
@@ -14,24 +16,21 @@ import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
 import com.ruoyi.common.core.domain.model.OrganizationScope;
 import com.ruoyi.common.core.service.OrganizationScopeService;
+import com.ruoyi.common.exception.ForbiddenException;
 import com.ruoyi.common.exception.OrganizationScopeException;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 /**
- * 复用 {@link EduSchoolScope} 的唯一权限规则，向业务模块暴露组织范围。
+ * 管理员组织范围契约的默认实现。
  *
- * <p>异步取数时调用方显式传入登录时的 {@link LoginUser}，本实现只在当前调用内临时绑定
- * SecurityContext，不依赖请求线程残留的 {@code PermissionContextHolder}。</p>
+ * <p>只在请求线程读取当前登录身份和部门数据权限；返回快照后，异步线程不再
+ * 调用本实现，也不依赖 {@code PermissionContextHolder}。不修改调用方已有的
+ * SecurityContext；{@link EduSchoolScope} 只做权限串的保存和恢复。</p>
  */
 @Service
 public class OrganizationScopeServiceImpl implements OrganizationScopeService {
-    private static final String DEFAULT_PERMISSION = "education:overview:admin";
-
     private final EduSchoolScope scope;
 
     public OrganizationScopeServiceImpl(EduSchoolScope scope) {
@@ -39,42 +38,90 @@ public class OrganizationScopeServiceImpl implements OrganizationScopeService {
     }
 
     @Override
-    public OrganizationScope currentScope(String permission) {
+    public OrganizationScope captureCurrent() {
+        Instant asOf = Instant.now();
         LoginUser loginUser;
         try {
             loginUser = SecurityUtils.getLoginUser();
-        } catch (RuntimeException ex) {
-            throw new OrganizationScopeException("获取登录身份失败", ex);
+        } catch (RuntimeException exception) {
+            throw new ForbiddenException("缺少可信登录身份");
         }
-        if (loginUser == null) {
-            throw new OrganizationScopeException("未登录，无法计算组织范围");
+        if (loginUser == null || loginUser.getUserId() == null) {
+            throw new ForbiddenException("缺少可信登录身份");
         }
-        return currentScope(loginUser, permission);
-    }
-
-    @Override
-    public OrganizationScope currentScope(LoginUser loginUser, String permission) {
-        if (loginUser == null || loginUser.getUser() == null) {
-            throw new OrganizationScopeException("未登录，无法计算组织范围");
-        }
-        String effectivePermission = StringUtils.isBlank(permission) ? DEFAULT_PERMISSION : permission;
-        Authentication previousAuth = SecurityContextHolder.getContext().getAuthentication();
         try {
-            SecurityContextHolder.getContext().setAuthentication(
-                    new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities()));
-            try {
-                return compute(loginUser, effectivePermission);
-            } catch (OrganizationScopeException ex) {
-                throw ex;
-            } catch (RuntimeException ex) {
-                throw new OrganizationScopeException("组织范围查询失败", ex);
+            if (!SecurityUtils.hasPermi(ADMIN_OVERVIEW_PERMISSION)) {
+                throw new ForbiddenException("没有教育总览权限");
             }
-        } finally {
-            if (previousAuth == null) {
-                SecurityContextHolder.clearContext();
-            } else {
-                SecurityContextHolder.getContext().setAuthentication(previousAuth);
+        } catch (ForbiddenException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            throw new ForbiddenException("缺少可信登录身份或权限");
+        }
+
+        Long userId = loginUser.getUserId();
+        Long deptId = loginUser.getUser() == null ? null : loginUser.getUser().getDeptId();
+        Long schoolId = null;
+        try {
+            schoolId = scope.schoolIdOf(deptId);
+            boolean superAdmin = loginUser.getUser() != null && loginUser.getUser().isAdmin();
+            List<SysRole> roles = superAdmin
+                    ? List.of() : qualifyingRoles(loginUser.getUser(), ADMIN_OVERVIEW_PERMISSION);
+            if (!superAdmin && roles.isEmpty()) {
+                return OrganizationScope.noData(userId, deptId, schoolId,
+                        ADMIN_OVERVIEW_PERMISSION, asOf);
             }
+
+            boolean allSchools = superAdmin || roles.stream()
+                    .anyMatch(role -> Constants.Dept.DATA_SCOPE_ALL.equals(role.getDataScope()));
+            boolean anySelf = roles.stream()
+                    .anyMatch(role -> Constants.Dept.DATA_SCOPE_SELF.equals(role.getDataScope()));
+            boolean onlySelf = anySelf && roles.stream()
+                    .allMatch(role -> Constants.Dept.DATA_SCOPE_SELF.equals(role.getDataScope()));
+            Long selfUserId = anySelf ? userId : null;
+
+            List<SysDept> visible = scope.authorizedDepartments(ADMIN_OVERVIEW_PERMISSION);
+            Set<Long> organizationIds = new LinkedHashSet<>();
+            Set<Long> collegeIds = new LinkedHashSet<>();
+            Set<Long> departmentIds = new LinkedHashSet<>();
+            for (SysDept department : visible) {
+                if (department == null || department.getDeptId() == null) {
+                    continue;
+                }
+                organizationIds.add(department.getDeptId());
+                SysDeptType deptType = SysDeptType.effectiveType(department, null);
+                if (deptType == SysDeptType.COLLEGE) {
+                    collegeIds.add(department.getDeptId());
+                } else if (deptType != SysDeptType.SCHOOL) {
+                    departmentIds.add(department.getDeptId());
+                }
+            }
+
+            List<Long> attributionSchoolIds = attributionSchoolIds(visible, anySelf, schoolId);
+            if (onlySelf) {
+                return OrganizationScope.ok(userId, deptId, schoolId, attributionSchoolIds,
+                        List.of(), List.of(), List.of(), OrganizationScope.TYPE_SELF,
+                        false, selfUserId, true, ADMIN_OVERVIEW_PERMISSION, asOf);
+            }
+            if (organizationIds.isEmpty()) {
+                if (anySelf) {
+                    return OrganizationScope.ok(userId, deptId, schoolId, attributionSchoolIds,
+                            List.of(), List.of(), List.of(), OrganizationScope.TYPE_SELF,
+                            false, selfUserId, true, ADMIN_OVERVIEW_PERMISSION, asOf);
+                }
+                return OrganizationScope.noData(userId, deptId, schoolId,
+                        ADMIN_OVERVIEW_PERMISSION, asOf);
+            }
+            return OrganizationScope.ok(userId, deptId, schoolId, attributionSchoolIds,
+                    new ArrayList<>(organizationIds), new ArrayList<>(collegeIds),
+                    new ArrayList<>(departmentIds), resolveScopeType(allSchools, anySelf, roles),
+                    allSchools, selfUserId, false, ADMIN_OVERVIEW_PERMISSION, asOf);
+        } catch (ForbiddenException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            // 含异步线程缺少请求上下文、部门来源异常或数据库失败；不把异常文本返回。
+            return OrganizationScope.unavailable(userId, deptId, schoolId,
+                    ADMIN_OVERVIEW_PERMISSION, asOf, "管理员组织范围来源暂不可用");
         }
     }
 
@@ -85,60 +132,13 @@ public class OrganizationScopeServiceImpl implements OrganizationScopeService {
         }
         try {
             return scope.schoolIdOf(deptId);
-        } catch (RuntimeException ex) {
-            throw new OrganizationScopeException("学校归属查询失败", ex);
+        } catch (RuntimeException exception) {
+            throw new OrganizationScopeException("学校归属查询失败", exception);
         }
-    }
-
-    private OrganizationScope compute(LoginUser loginUser, String permission) {
-        SysUser user = loginUser.getUser();
-        boolean superAdmin = user.isAdmin();
-        List<SysRole> roles = superAdmin ? List.of() : qualifyingRoles(user, permission);
-        if (!superAdmin && roles.isEmpty()) {
-            return empty(loginUser, permission);
-        }
-
-        boolean allSchools = superAdmin || roles.stream()
-                .anyMatch(role -> Constants.Dept.DATA_SCOPE_ALL.equals(role.getDataScope()));
-        List<SysDept> visible = scope.visibleDepartments(permission);
-
-        Set<Long> organizationIds = new LinkedHashSet<>();
-        visible.stream().map(SysDept::getDeptId).filter(Objects::nonNull).forEach(organizationIds::add);
-
-        boolean self = roles.stream()
-                .anyMatch(role -> Constants.Dept.DATA_SCOPE_SELF.equals(role.getDataScope()));
-        Long deptId = user.getDeptId();
-        if (self && deptId != null) {
-            organizationIds.add(deptId);
-        }
-        if (!allSchools && organizationIds.isEmpty()) {
-            return empty(loginUser, permission);
-        }
-
-        OrganizationScope result = new OrganizationScope();
-        result.setPermission(permission);
-        result.setDeptId(deptId);
-        result.setSchoolId(deptId == null ? null : scope.schoolIdOf(deptId));
-        result.setAllSchools(allSchools);
-        result.setScopeType(resolveScopeType(allSchools, organizationIds, roles));
-        result.setOrganizationIds(new ArrayList<>(organizationIds));
-        result.setAttributionSchoolIds(attributionSchoolIds(visible, self, deptId));
-        return result;
-    }
-
-    private OrganizationScope empty(LoginUser loginUser, String permission) {
-        Long deptId = loginUser.getUser().getDeptId();
-        OrganizationScope result = new OrganizationScope();
-        result.setPermission(permission);
-        result.setDeptId(deptId);
-        result.setSchoolId(deptId == null ? null : scope.schoolIdOf(deptId));
-        result.setScopeType(OrganizationScope.TYPE_NONE);
-        result.setAllSchools(false);
-        return result;
     }
 
     private List<SysRole> qualifyingRoles(SysUser user, String permission) {
-        if (user.getRoles() == null) {
+        if (user == null || user.getRoles() == null) {
             return List.of();
         }
         return user.getRoles().stream()
@@ -153,12 +153,12 @@ public class OrganizationScopeServiceImpl implements OrganizationScopeService {
                 && (permissions.contains(Constants.ALL_PERMISSION) || permissions.contains(permission));
     }
 
-    private String resolveScopeType(boolean allSchools, Set<Long> organizationIds, List<SysRole> roles) {
+    private String resolveScopeType(boolean allSchools, boolean anySelf, List<SysRole> roles) {
         if (allSchools) {
             return OrganizationScope.TYPE_ALL;
         }
-        if (organizationIds.isEmpty()) {
-            return OrganizationScope.TYPE_NONE;
+        if (anySelf) {
+            return OrganizationScope.TYPE_CUSTOM;
         }
         Set<String> dataScopes = roles.stream()
                 .map(SysRole::getDataScope)
@@ -166,9 +166,6 @@ public class OrganizationScopeServiceImpl implements OrganizationScopeService {
                 .collect(Collectors.toSet());
         if (dataScopes.size() == 1) {
             String dataScope = dataScopes.iterator().next();
-            if (Constants.Dept.DATA_SCOPE_SELF.equals(dataScope)) {
-                return OrganizationScope.TYPE_SELF;
-            }
             if (Constants.Dept.DATA_SCOPE_DEPT.equals(dataScope)) {
                 return OrganizationScope.TYPE_DEPT;
             }
@@ -179,17 +176,14 @@ public class OrganizationScopeServiceImpl implements OrganizationScopeService {
         return OrganizationScope.TYPE_CUSTOM;
     }
 
-    private List<Long> attributionSchoolIds(List<SysDept> visible, boolean self, Long deptId) {
+    private List<Long> attributionSchoolIds(List<SysDept> visible, boolean anySelf, Long schoolId) {
         LinkedHashSet<Long> schoolIds = new LinkedHashSet<>();
-        scope.schools(visible).stream()
+        scope.attributionSchools(visible).stream()
                 .map(SysDept::getDeptId)
                 .filter(Objects::nonNull)
                 .forEach(schoolIds::add);
-        if (self && deptId != null) {
-            Long schoolId = scope.schoolIdOf(deptId);
-            if (schoolId != null) {
-                schoolIds.add(schoolId);
-            }
+        if (anySelf && schoolId != null) {
+            schoolIds.add(schoolId);
         }
         return new ArrayList<>(schoolIds);
     }

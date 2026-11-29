@@ -33,6 +33,14 @@ class EduSchoolScope {
         }
     }
 
+    List<SysDept> authorizedDepartments(String permission) {
+        return visibleDepartments(permission);
+    }
+
+    List<SysDept> attributionSchools(Collection<SysDept> visible) {
+        return schools(visible);
+    }
+
     List<SysDept> schools(Collection<SysDept> visible) {
         Map<Long, SysDept> byId = new LinkedHashMap<>();
         visible.forEach(department -> byId.putIfAbsent(department.getDeptId(), department));

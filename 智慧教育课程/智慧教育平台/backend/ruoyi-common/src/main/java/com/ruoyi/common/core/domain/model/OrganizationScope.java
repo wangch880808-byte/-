@@ -1,19 +1,21 @@
 package com.ruoyi.common.core.domain.model;
 
-import java.io.Serializable;
-import java.util.ArrayList;
+import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import com.ruoyi.common.exception.ServiceException;
 
 /**
- * 当前登录账号在指定权限下可访问的组织范围。
+ * 当前管理员在 {@code education:overview:admin} 下可访问的组织范围快照。
  *
- * <p>{@code organizationIds} 是数据过滤的最终依据，对应 {@code sys_dept.dept_id}；
- * 业务表的 {@code organization_id} 直接引用该值。{@code attributionSchoolIds} 只用于
- * 归属识别或展示，不能作为授权过滤条件，否则会把只授权某学院的账号放大成整校权限。</p>
+ * <p>该对象必须在请求线程捕获，之后可以安全传给异步线程；范围本身不再依赖
+ * {@code RequestContextHolder} 或 {@code PermissionContextHolder}。</p>
+ *
+ * <p>{@code organizationIds} 是唯一的数据过滤依据，包含授权范围内的学校、学院和
+ * 部门节点；{@code attributionSchoolIds} 只用于归属识别，不能作为授权过滤条件。
+ * 只授权某学院的账号不得被扩大成整校范围。</p>
  */
-public class OrganizationScope implements Serializable {
-    private static final long serialVersionUID = 1L;
-
+public class OrganizationScope {
     /** 超管或全部数据权限。 */
     public static final String TYPE_ALL = "ALL";
     /** 自定义、部门、部门及以下、仅本人等多角色并集。 */
@@ -27,80 +29,181 @@ public class OrganizationScope implements Serializable {
     /** 没有任何可访问组织。 */
     public static final String TYPE_NONE = "NONE";
 
-    /** 当前登录账号所属部门 ID。 */
-    private Long deptId;
+    private final OrganizationScopeStatus status;
+    private final Long userId;
+    private final Long deptId;
+    private final Long schoolId;
+    private final List<Long> attributionSchoolIds;
+    private final List<Long> organizationIds;
+    private final List<Long> collegeIds;
+    private final List<Long> departmentIds;
+    private final String scopeType;
+    private final boolean allSchools;
+    private final Long selfUserId;
+    private final boolean selfOnly;
+    private final String permission;
+    private final Instant asOf;
+    private final String reason;
 
-    /** 当前登录账号所属部门对应的学校根部门 ID，无法归属学校时为空。 */
-    private Long schoolId;
+    private OrganizationScope(OrganizationScopeStatus status, Long userId, Long deptId, Long schoolId,
+            List<Long> attributionSchoolIds, List<Long> organizationIds, List<Long> collegeIds,
+            List<Long> departmentIds, String scopeType, boolean allSchools, Long selfUserId,
+            boolean selfOnly, String permission, Instant asOf, String reason) {
+        if (status == null) {
+            throw new ServiceException("组织范围状态不能为空");
+        }
+        if (asOf == null) {
+            throw new ServiceException("组织范围 asOf 不能为空");
+        }
+        this.status = status;
+        this.userId = userId;
+        this.deptId = deptId;
+        this.schoolId = schoolId;
+        this.attributionSchoolIds = immutable(attributionSchoolIds);
+        this.organizationIds = immutable(organizationIds);
+        this.collegeIds = immutable(collegeIds);
+        this.departmentIds = immutable(departmentIds);
+        this.scopeType = scopeType;
+        this.allSchools = allSchools;
+        this.selfUserId = selfUserId;
+        this.selfOnly = selfOnly;
+        this.permission = permission;
+        this.asOf = asOf;
+        this.reason = reason;
+        validate();
+    }
 
-    /** 可访问组织归属的学校根部门 ID，仅用于归属识别；空列表表示没有归属学校。 */
-    private List<Long> attributionSchoolIds = new ArrayList<>();
+    /**
+     * @return OK 快照
+     */
+    public static OrganizationScope ok(Long userId, Long deptId, Long schoolId,
+            List<Long> attributionSchoolIds, List<Long> organizationIds, List<Long> collegeIds,
+            List<Long> departmentIds, String scopeType, boolean allSchools, Long selfUserId,
+            boolean selfOnly, String permission, Instant asOf) {
+        return new OrganizationScope(OrganizationScopeStatus.OK, userId, deptId, schoolId,
+                attributionSchoolIds, organizationIds, collegeIds, departmentIds, scopeType,
+                allSchools, selfUserId, selfOnly, permission, asOf, null);
+    }
 
-    /** 可访问的组织部门 ID，业务过滤使用该集合。 */
-    private List<Long> organizationIds = new ArrayList<>();
+    /**
+     * @return 授权成功但没有任何组织范围
+     */
+    public static OrganizationScope noData(Long userId, Long deptId, Long schoolId, String permission,
+            Instant asOf) {
+        return new OrganizationScope(OrganizationScopeStatus.NO_DATA, userId, deptId, schoolId,
+                List.of(), List.of(), List.of(), List.of(), TYPE_NONE, false, null, false,
+                permission, asOf, null);
+    }
 
-    /** 范围类型，取值见本类常量。 */
-    private String scopeType;
+    /**
+     * @return 来源查询失败；调用方按“暂不可用”处理，不能当成空范围
+     */
+    public static OrganizationScope unavailable(Long userId, Long deptId, Long schoolId, String permission,
+            Instant asOf, String reason) {
+        return new OrganizationScope(OrganizationScopeStatus.UNAVAILABLE, userId, deptId, schoolId,
+                List.of(), List.of(), List.of(), List.of(), TYPE_NONE, false, null, false,
+                permission, asOf, reason);
+    }
 
-    /** 是否全部学校；为 true 时调用方可以不加学校过滤。 */
-    private boolean allSchools;
+    private void validate() {
+        if (status == OrganizationScopeStatus.OK) {
+            if (organizationIds.isEmpty() && selfUserId == null) {
+                throw new ServiceException("OK 状态必须有组织范围或本人范围");
+            }
+            if (reason != null) {
+                throw new ServiceException("OK 状态不能有失败原因");
+            }
+            if (scopeType == null || scopeType.isBlank()) {
+                throw new ServiceException("OK 状态必须有范围类型");
+            }
+            if (selfOnly && (selfUserId == null || !organizationIds.isEmpty())) {
+                throw new ServiceException("仅本人范围不能包含部门范围");
+            }
+            if (!selfOnly && selfUserId != null && organizationIds.isEmpty()) {
+                throw new ServiceException("仅本人范围必须标记 selfOnly");
+            }
+        } else {
+            if (!organizationIds.isEmpty() || !attributionSchoolIds.isEmpty()
+                    || !collegeIds.isEmpty() || !departmentIds.isEmpty() || selfUserId != null || selfOnly) {
+                throw new ServiceException("非 OK 状态不得返回范围");
+            }
+            if (!TYPE_NONE.equals(scopeType)) {
+                throw new ServiceException("非 OK 状态的范围类型必须是 NONE");
+            }
+            if (status == OrganizationScopeStatus.NO_DATA && reason != null) {
+                throw new ServiceException("NO_DATA 状态不能有失败原因");
+            }
+            if (status == OrganizationScopeStatus.UNAVAILABLE
+                    && (reason == null || reason.isBlank())) {
+                throw new ServiceException("UNAVAILABLE 状态必须提供原因");
+            }
+        }
+    }
 
-    /** 计算该范围时使用的权限串。 */
-    private String permission;
+    private static List<Long> immutable(List<Long> values) {
+        if (values == null || values.stream().anyMatch(Objects::isNull)) {
+            throw new ServiceException("组织范围列表不能为 null 或包含 null");
+        }
+        return List.copyOf(values);
+    }
+
+    public OrganizationScopeStatus getStatus() {
+        return status;
+    }
+
+    public Long getUserId() {
+        return userId;
+    }
 
     public Long getDeptId() {
         return deptId;
-    }
-
-    public void setDeptId(Long deptId) {
-        this.deptId = deptId;
     }
 
     public Long getSchoolId() {
         return schoolId;
     }
 
-    public void setSchoolId(Long schoolId) {
-        this.schoolId = schoolId;
-    }
-
     public List<Long> getAttributionSchoolIds() {
         return attributionSchoolIds;
-    }
-
-    public void setAttributionSchoolIds(List<Long> attributionSchoolIds) {
-        this.attributionSchoolIds = attributionSchoolIds == null ? new ArrayList<>() : attributionSchoolIds;
     }
 
     public List<Long> getOrganizationIds() {
         return organizationIds;
     }
 
-    public void setOrganizationIds(List<Long> organizationIds) {
-        this.organizationIds = organizationIds == null ? new ArrayList<>() : organizationIds;
+    public List<Long> getCollegeIds() {
+        return collegeIds;
+    }
+
+    public List<Long> getDepartmentIds() {
+        return departmentIds;
     }
 
     public String getScopeType() {
         return scopeType;
     }
 
-    public void setScopeType(String scopeType) {
-        this.scopeType = scopeType;
-    }
-
     public boolean isAllSchools() {
         return allSchools;
     }
 
-    public void setAllSchools(boolean allSchools) {
-        this.allSchools = allSchools;
+    public Long getSelfUserId() {
+        return selfUserId;
+    }
+
+    public boolean isSelfOnly() {
+        return selfOnly;
     }
 
     public String getPermission() {
         return permission;
     }
 
-    public void setPermission(String permission) {
-        this.permission = permission;
+    public Instant getAsOf() {
+        return asOf;
+    }
+
+    public String getReason() {
+        return reason;
     }
 }
