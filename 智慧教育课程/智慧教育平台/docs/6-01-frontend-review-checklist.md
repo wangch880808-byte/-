@@ -86,7 +86,7 @@
 | `classId` 支持端点 | 仅教师端点接收，类型 `Long`；学生/管理员方法签名不接收 | `OverviewController` 四端点签名 | 前端不得向学生/管理员发送 `classId`；未知参数不会触发 400 |
 | `classId` 校验与越权 | `classId<=0` 在调用课程端口前 → 400；课程范围源为 `OK` 且正数 `classId` 不在授权范围 → 403；课程范围源为 `NO_DATA/UNAVAILABLE` → 返回对应 `NO_DATA/UNAVAILABLE`，不返回 403 | `OverviewController.teacherOverview`；`OverviewQueryService.java` 的 `validateClassId` / `teacherOverview`；`OverviewQueryServiceTest` 的 `nonPositiveClassIdIsRejectedBeforeCoursePort`、`rejectsMissingIdentityAndUnauthorizedClass` | D-05 待决策：是否要求 scope 不可用时也 fail-closed 403；非正整数已定为 400 |
 | 教师 `classId` 对 assignment 的过滤 | 课程范围 `OK` 时按选中 `teachingClassId` 对应 `bindingIds` 过滤教师待办；授权范围内但未选中的班级正常排除；授权范围外的 `bindingId` 属于契约违约 → `UNAVAILABLE` | `OverviewQueryService` 的 `teacherOverview` / `assignmentItem`；`OverviewQueryServiceTest` 的 `teacherClassIdFiltersAssignmentTodosBySelectedBinding`、`teacherClassIdWithNoIncludedTodosReturnsNoData`、`teacherAssignmentOutsideAuthorizedBindingsIsUnavailable` | 已修；统计单位仍是待确认项 D-12 |
-| 管理员组织范围 | 服务端 `SecurityUtils.getDeptId()`；不读取客户端 `organizationId`；为 null → 403 | `SecurityOverviewIdentityProvider.currentUserId/currentOrganizationId`；`OverviewQueryService.adminOverview/adminTodos` | 符合“不信任客户端”；组织范围来自 deptId，deptId/业务组织映射仍待第 1/2 组确认，D-04 |
+| 管理员组织范围 | 请求线程 `OrganizationScopeService.captureCurrent()`；不读取客户端 `organizationId`；无权限 403，空范围 NO_DATA，来源失败 UNAVAILABLE | `SecurityOverviewIdentityProvider.currentUserId/currentOrganizationId`；`OverviewQueryService.adminOverview/adminTodos` | 符合“不信任客户端”；管理员总览使用第一组快照，管理员待办仍保持 NO_DATA，D-04 已收口总览部分 |
 | 身份 | 服务端 `SecurityUtils.getUserId()`；不接收 `userId/studentId` | `SecurityOverviewIdentityProvider.currentUserId`；`OverviewController` 身份获取调用 | 已核 |
 | 未知查询参数 | 方法签名不声明的参数（如学生 `date`、管理员 `organizationId`、学生/管理员 `classId`）按 Spring MVC 默认不会触发 400；未做真实 HTTP 验证 | Controller 方法签名；未做真实 HTTP 验证 | 前端不得发送；6A 合同/handoff 已修，6B 待确认，D-03/D-04 |
 
@@ -256,7 +256,7 @@
 | `classId` 类型错误 | `classId=abc` | HTTP 200；body.code=400 | 参数错误 | `OverviewExceptionHandler.handleTypeMismatch`；`OverviewControllerTest.invalidClassIdTypeMapsTo400` | L1/L2 |
 | 教师班级越权（范围 OK） | `classId` 不在授权范围 | HTTP 200；body.code=403 | “无权查看该范围”；清空旧数据 | `OverviewQueryService.teacherOverview`；`OverviewQueryServiceTest.rejectsMissingIdentityAndUnauthorizedClass` | L1/L2 |
 | 教师班级范围不可用 | `classId` 任意；课程范围源 NO_DATA/UNAVAILABLE | HTTP 200；body.code=200；对应 item NO_DATA/UNAVAILABLE，不返回 403 | 显示“暂无数据/暂不可用”，不得显示“有权限” | `OverviewQueryService.userScopeView`；D-05 | L1/L2 |
-| 管理员组织范围缺失 | `SecurityUtils.getDeptId()` 为 null | HTTP 200；body.code=403 | 无权限；清空旧数据 | `OverviewQueryService.adminOverview/adminTodos`；`OverviewControllerTest.missingAdminOrganizationMapsTo403` | L1/L2 |
+| 管理员总览组织范围缺失 | `OrganizationScopeService.captureCurrent()` 无权限/无范围 | 无权限 403；空范围 NO_DATA；来源失败 UNAVAILABLE | 无权限/无数据/不可用分开 | `OverviewQueryService.adminOverview`；`OverviewControllerTest.missingAdminOrganizationMapsTo403` | L1/L2/L3 |
 | 未登录/令牌失效 | 无/失效 token | 当前 RuoYi handler：HTTP 200 + body.code=401；网关可能 HTTP 401 | 清登录态，跳登录 | `AuthenticationEntryPointImpl.java:27-33`；`ServletUtils.java:139-146` | L1；L3 未验证 |
 | 权限串不匹配 | 有登录但无 `education:overview:*` | HTTP 200 + body.code=403（GlobalExceptionHandler） | 显示无权限；不显示数据 | `OverviewController` 权限注解；`GlobalExceptionHandler.java:35-41`；`OverviewControllerTest.usesPlannedPermissionAnnotations`（仅反射） | L1/L2；L3 未验证 |
 | 缺适配器/源不可用 | 端口为 null/超时/异常 | HTTP 200 + body.code=200；对应 item UNAVAILABLE | 单卡“暂不可用”；其他卡片正常 | `OverviewSourceGuard.query`；`OverviewQueryServiceTest.missingAdaptersReturnUnavailableNotZero` | L1/L2 |

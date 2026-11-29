@@ -81,6 +81,7 @@ const SCOPE_DETAIL_LOADERS = Object.freeze({
 
 const router = useRouter()
 const sourceNotice = ref('')
+const scopeNoticeText = ref('')
 const scopeOpen = ref(false)
 const scopeState = ref('idle')
 const scopeMessage = ref('')
@@ -295,6 +296,7 @@ async function load() {
   controller = current
   loading.value = true
   sourceNotice.value = ''
+  scopeNoticeText.value = ''
   pageState.value = 'loading'
   pageMessage.value = ''
   filterError.value = ''
@@ -372,6 +374,8 @@ function applyResponse(body) {
   asOf.value = data.asOf
   windowStart.value = window.startsAt
   windowEnd.value = window.endsAt
+  scopeNoticeText.value = data.scopeNotice === undefined || data.scopeNotice === null
+    ? '' : (typeof data.scopeNotice === 'string' ? data.scopeNotice : '')
   pageState.value = 'ready'
 }
 
@@ -380,6 +384,7 @@ function setContractError(message) {
   asOf.value = ''
   windowStart.value = ''
   windowEnd.value = ''
+  scopeNoticeText.value = ''
   pageState.value = 'contract-error'
   pageMessage.value = message
 }
@@ -456,6 +461,7 @@ function handleError(error) {
   asOf.value = ''
   windowStart.value = ''
   windowEnd.value = ''
+  scopeNoticeText.value = ''
   if (error?.unauthorized) return
   if (error?.forbidden || Number(error?.code) === 403) {
     pageState.value = 'forbidden'
@@ -780,6 +786,7 @@ onBeforeUnmount(() => {
         <span>统计窗口（服务端返回）：{{ formatTime(windowStart) }} — {{ formatTime(windowEnd) }}</span>
         <span class="ov-window-note">{{ windowHint }}</span>
       </div>
+      <p v-if="scopeNoticeText" class="ov-scope-notice" role="status">{{ scopeNoticeText }}</p>
       <p class="ov-summary">
         共 <b>{{ rows.length }}</b> 项指标 · <b>{{ summary.ok }}</b> 正常 ·
         <b>{{ summary.noData }}</b> 暂无数据 · <b>{{ summary.unavailable }}</b> 暂不可用
@@ -911,6 +918,7 @@ onBeforeUnmount(() => {
 .ov-window { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; padding: 9px 12px; margin-bottom: 10px; border-radius: 6px; background: #f4f8ff; color: #606266; font-size: 12px; }
 .ov-window > span { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
 .ov-window-note { color: #909399; }
+.ov-scope-notice { margin: 0 0 12px; padding: 9px 12px; border-radius: 6px; background: #fdf6ec; color: #8d5a1c; font-size: 13px; line-height: 1.5; }
 .ov-summary { margin: 0 0 14px; color: #606266; font-size: 13px; overflow-wrap: anywhere; }
 .ov-group { margin-bottom: 18px; min-width: 0; }
 .ov-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }

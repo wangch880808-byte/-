@@ -36,7 +36,7 @@
 ### 2.1 身份与权限
 
 - `#23` 合同要求操作者身份从服务端认证上下文取得，不接受客户端传入 `userId`、`studentId` 冒充。
-- `#24` 当前实现：教师/学生用户 ID 来自 `SecurityUtils.getUserId()`；管理员组织 ID 来自 `SecurityUtils.getDeptId()`，不读取客户端 `organizationId`。`deptId` 与业务组织范围的映射仍待第 1/2 组确认。
+- `#24` 当前实现：教师/学生用户 ID 来自 `SecurityUtils.getUserId()`；管理员总览组织范围来自请求线程 `OrganizationScopeService.captureCurrent()` 快照，不读取客户端 `organizationId`。
 - 教师只看本人被授权的教学班；学生只看本人有效在班数据；管理员只看获授权组织范围。
 - 教师 `classId` 仅教师端点接收，必须为正整数；非正数返回业务 400。合法但不在授权范围时返回 403；课程范围源 `NO_DATA/UNAVAILABLE` 时返回对应三态 item，不返回 403，前端不能把后者理解为“有权限”。
 - `#23` 不含 HTTP 层，权限失败由适配器或服务层抛业务异常；`#24` 由 Controller、局部 advice 和若依安全处理链映射。权限串 `education:overview:teacher/student/admin` 的真实菜单/角色配置和审计仍未完成。
@@ -181,7 +181,7 @@
 
 - 角色：管理员。
 - 查询参数：`from`、`to`；实际不接收客户端 `organizationId`。
-- 组织范围当前来自服务端 `SecurityUtils.getDeptId()`；`deptId` 与业务组织范围的映射仍待第 1/2 组确认。
+- 管理员总览组织范围来自 `OrganizationScopeService.captureCurrent()` 快照；仅使用快照 `organizationIds` 过滤课程范围，SELF 个人范围记录未纳入。
 
 | `metricCode` | 当前公式/行为（#24） | 建议产品含义（待确认） | `unit` | `window` | `sampleCount` | 三态备注 | `actionPath` 候选 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -314,7 +314,7 @@ Map<Long, NoticeSummary> findUnreadSummaries(Collection<Long> recipientUserIds);
 - `PAUSED` 当前计入活跃；成绩 `pendingGradeCount + pendingPublishCount` 当前直接相加，互斥性待确认。
 - `sampleCount` 按指标分别表示范围条数、绑定数、记录数或 null；`window` 只传给课堂/作业；`asOf` 当前为响应时刻。
 - 管理员待办来源、处理人、权限和状态机待产品确认；确认前固定 `NO_DATA`，不自造。
-- `deptId` 与业务组织范围映射待第 1/2 组确认。
+- 管理员总览组织范围已按第一组 `OrganizationScopeService` 快照接入；管理员待办仍保持 NO_DATA / 口径待确认。
 - 成员历史契约（含 `joinedAt`/`leftAt` 精度、重新入班分段与绑定状态）待第 2 组确认；课程范围端口只消费授权结果，不自行扩展成员历史语义。
 - 第 1/2/3/4/5 组聚合契约未落地；生产授权适配器缺失，授权异常必须 `UNAVAILABLE` 或按权限拒绝，不能放行。
 - 6-02 已合并，但 `NoticeSummaryPort` 仍缺批量未读汇总契约、授权方式和调用方式确认；适配器未接入。

@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.ruoyi.education.course.api.EduAdminOrganizationClassRange;
 import com.ruoyi.education.course.api.EduAdminOrganizationScopeResult;
@@ -35,6 +36,7 @@ public class EduAdminOrganizationScopeServiceImpl implements EduAdminOrganizatio
      *
      * @param mapper 课程范围查询
      */
+    @Autowired
     public EduAdminOrganizationScopeServiceImpl(AdminOrganizationScopeMapper mapper)
     {
         this(mapper, Clock.systemUTC());

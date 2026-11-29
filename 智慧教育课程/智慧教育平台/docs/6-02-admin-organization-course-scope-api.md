@@ -1,6 +1,6 @@
 # 6-02 管理员组织范围课程只读契约（第二组）
 
-本契约在**第一组已授权学校范围**内批量返回教学班、当前有效课程绑定和当前
+本契约在**第一组已授权组织范围**内批量返回教学班、当前有效课程绑定和当前
 有效学生数。它不接收客户端传入的用户、角色或组织参数，不读取
 `sys_dept`，也不重复实现组织权限规则。
 
@@ -37,7 +37,7 @@
 - 没有当前绑定的教学班仍保留一条 `bindingId/courseSpaceId` 为 null 的记录。
 - `rangeCount` 是记录条数，`studentCount` 是逐条学生数之和；不按教学班去重，
   与第六组现有范围计数口径一致。
-- 组织 ID 必须在第一组已授权学校范围内；本契约不提供 HTTP 端点，也不对
+- 组织 ID 必须在第一组已授权组织范围内；本契约不提供 HTTP 端点，也不对
   客户端暴露。
 
 ## 3. 状态
@@ -51,23 +51,23 @@
 
 ## 4. 调用示例
 
-第六组在请求线程先捕获第一组快照，再把学校 ID 传给本契约：
+第六组在请求线程先捕获第一组快照，再把 organizationIds 传给本契约：
 
 ```java
-AdminOrganizationScope organizationScope =
-        organizationScopeProvider.captureCurrent();
+OrganizationScope organizationScope =
+        organizationScopeService.captureCurrent();
 
-if (organizationScope.status() == AdminOrganizationScopeStatus.UNAVAILABLE) {
+if (organizationScope.getStatus() == OrganizationScopeStatus.UNAVAILABLE) {
     // 总览 item UNAVAILABLE
     return;
 }
-if (organizationScope.status() == AdminOrganizationScopeStatus.NO_DATA) {
+if (organizationScope.getStatus() == OrganizationScopeStatus.NO_DATA) {
     // 总览 item NO_DATA
     return;
 }
 
 EduAdminOrganizationScopeResult result =
-        courseScopeService.listAuthorizedRanges(organizationScope.organizationIds());
+        courseScopeService.listAuthorizedRanges(organizationScope.getOrganizationIds());
 
 if (result.status() == EduAdminOrganizationScopeStatus.UNAVAILABLE) {
     // 总览 item UNAVAILABLE；不要写 0
@@ -79,4 +79,4 @@ List<EduAdminOrganizationClassRange> ranges = result.ranges();
 ```
 
 不要把第一组 `captureCurrent()` 放进异步源线程；本契约可以接收捕获后的
-学校 ID 并在异步线程执行，因为不再依赖 `PermissionContextHolder`。
+organizationIds 并在异步线程执行，因为不再依赖 `PermissionContextHolder`。

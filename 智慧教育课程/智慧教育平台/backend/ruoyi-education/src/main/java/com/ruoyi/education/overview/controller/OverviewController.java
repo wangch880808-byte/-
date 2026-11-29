@@ -6,6 +6,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.domain.model.OrganizationScope;
+import com.ruoyi.common.core.service.OrganizationScopeService;
 import com.ruoyi.education.overview.dto.OverviewWindow;
 import com.ruoyi.education.overview.exception.OverviewValidationException;
 import com.ruoyi.education.overview.security.OverviewIdentityProvider;
@@ -33,20 +35,25 @@ public class OverviewController
 
     private final OverviewIdentityProvider identityProvider;
 
+    private final OrganizationScopeService organizationScopeService;
+
     /**
      * 创建总览控制器。
      *
-     * @param queryService     聚合服务
-     * @param windowFactory    时间窗工厂
-     * @param identityProvider 可信身份提供者
+     * @param queryService             聚合服务
+     * @param windowFactory            时间窗工厂
+     * @param identityProvider         可信身份提供者
+     * @param organizationScopeService 第一组管理员组织范围契约
      */
     public OverviewController(OverviewQueryService queryService,
             OverviewWindowFactory windowFactory,
-            OverviewIdentityProvider identityProvider)
+            OverviewIdentityProvider identityProvider,
+            OrganizationScopeService organizationScopeService)
     {
         this.queryService = queryService;
         this.windowFactory = windowFactory;
         this.identityProvider = identityProvider;
+        this.organizationScopeService = organizationScopeService;
     }
 
     /**
@@ -139,8 +146,9 @@ public class OverviewController
             @RequestParam(required = false) String to)
     {
         OverviewWindow window = windowFactory.fromQuery(from, to);
-        Long organizationId = identityProvider.currentOrganizationId();
-        return AjaxResult.success(queryService.adminOverview(organizationId, window));
+        // 必须在请求线程捕获；异步源线程只使用不可变快照，不再次调用组织范围服务。
+        OrganizationScope organizationScope = organizationScopeService.captureCurrent();
+        return AjaxResult.success(queryService.adminOverview(organizationScope, window));
     }
 
     /**

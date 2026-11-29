@@ -14,7 +14,13 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import com.ruoyi.common.core.domain.model.OrganizationScope;
+import com.ruoyi.common.core.domain.model.OrganizationScopeStatus;
 import com.ruoyi.common.utils.SecurityUtils;
+import com.ruoyi.education.course.api.EduAdminOrganizationClassRange;
+import com.ruoyi.education.course.api.EduAdminOrganizationScopeResult;
+import com.ruoyi.education.course.api.EduAdminOrganizationScopeService;
+import com.ruoyi.education.course.api.EduAdminOrganizationScopeStatus;
 import com.ruoyi.education.course.api.EduClassBindingRef;
 import com.ruoyi.education.course.api.EduClassRef;
 import com.ruoyi.education.course.api.EduCourseAccessService;
@@ -52,6 +58,8 @@ public class CourseScopePortAdapter implements CourseScopePort
 
     private final EduMembershipTimelineService membershipTimeline;
 
+    private final EduAdminOrganizationScopeService adminScopeService;
+
     private final Clock clock;
 
     /**
@@ -59,15 +67,18 @@ public class CourseScopePortAdapter implements CourseScopePort
      *
      * @param courseAccess       第 2 组课程只读契约
      * @param membershipTimeline 第 2 组成员时点契约，用于学生有效绑定
+     * @param adminScopeService  第 2 组管理员组织范围课程只读契约
      * @param clock              服务端 UTC 时钟
      */
     @Autowired
     public CourseScopePortAdapter(EduCourseAccessService courseAccess,
             EduMembershipTimelineService membershipTimeline,
+            EduAdminOrganizationScopeService adminScopeService,
             @Qualifier("overviewClock") Clock clock)
     {
         this.courseAccess = Objects.requireNonNull(courseAccess, "courseAccess");
         this.membershipTimeline = Objects.requireNonNull(membershipTimeline, "membershipTimeline");
+        this.adminScopeService = Objects.requireNonNull(adminScopeService, "adminScopeService");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -207,20 +218,108 @@ public class CourseScopePortAdapter implements CourseScopePort
     }
 
     /**
-     * 管理员组织范围来源尚未接入；不直读组织表或用其他班级近似。
+     * 管理员组织范围适配。
      *
-     * @param organizationId 组织 ID
-     * @return 不会返回；当前来源不可用
-     * @throws UnsupportedOperationException 当前阶段未接入管理员组织范围
+     * <p>快照在请求线程捕获，异步源线程只使用其中的 organizationIds 调用第 2 组
+     * 批量契约；不使用 deptId、schoolId、attributionSchoolIds 或 allSchools 作为
+     * 授权过滤条件。SELF 单独时 organizationIds 为空，直接返回空范围，不补传部门。
+     * 第 2 组返回的记录必须属于快照组织，且 rangeCount/studentCount 与明细一致；
+     * 任一项违约都抛出异常，由聚合层映射为 UNAVAILABLE。</p>
+     *
+     * @param organizationScope 请求线程捕获的组织范围快照
+     * @return 组织内教学班范围；无范围时为空
      */
     @Override
-    public List<CourseScope> findOrganizationScopes(Long organizationId)
+    public List<CourseScope> findOrganizationScopes(OrganizationScope organizationScope)
     {
-        if (organizationId == null || organizationId <= 0L)
+        if (organizationScope == null)
         {
-            throw new OverviewValidationException("organizationId 必须是正整数");
+            throw new OverviewValidationException("organizationScope 不能为空");
         }
-        throw new UnsupportedOperationException("管理员组织范围来源尚未接通");
+        OrganizationScopeStatus scopeStatus = organizationScope.getStatus();
+        if (scopeStatus == OrganizationScopeStatus.UNAVAILABLE)
+        {
+            throw new IllegalStateException("管理员组织范围来源不可用");
+        }
+        if (scopeStatus != OrganizationScopeStatus.OK)
+        {
+            return List.of();
+        }
+        List<Long> organizationIds = organizationScope.getOrganizationIds();
+        if (organizationIds == null || organizationIds.isEmpty())
+        {
+            // SELF 单独或没有组织节点；当前课程接口不统计个人记录，不能补传部门。
+            return List.of();
+        }
+        Set<Long> authorizedIds = new HashSet<>();
+        for (Long organizationId : organizationIds)
+        {
+            if (organizationId == null || organizationId <= 0L || !authorizedIds.add(organizationId))
+            {
+                throw new IllegalStateException("管理员组织范围包含非法或重复组织");
+            }
+        }
+
+        EduAdminOrganizationScopeResult result;
+        try
+        {
+            result = adminScopeService.listAuthorizedRanges(organizationIds);
+        }
+        catch (RuntimeException exception)
+        {
+            throw new IllegalStateException("管理员课程范围查询失败", exception);
+        }
+        if (result == null || result.status() == null)
+        {
+            throw new IllegalStateException("管理员课程范围返回不完整");
+        }
+        if (result.status() == EduAdminOrganizationScopeStatus.UNAVAILABLE)
+        {
+            throw new IllegalStateException("管理员课程范围来源不可用");
+        }
+        if (result.status() == EduAdminOrganizationScopeStatus.NO_DATA)
+        {
+            return List.of();
+        }
+        if (result.status() != EduAdminOrganizationScopeStatus.OK)
+        {
+            throw new IllegalStateException("管理员课程范围状态不合法");
+        }
+
+        List<EduAdminOrganizationClassRange> ranges = result.ranges();
+        if (ranges == null || ranges.isEmpty()
+                || result.rangeCount() == null || result.rangeCount() != ranges.size()
+                || result.studentCount() == null)
+        {
+            throw new IllegalStateException("管理员课程范围计数与明细不一致");
+        }
+        long studentTotal = 0L;
+        List<CourseScope> scopes = new ArrayList<>(ranges.size());
+        for (EduAdminOrganizationClassRange range : ranges)
+        {
+            if (range == null || range.organizationId() == null
+                    || !authorizedIds.contains(range.organizationId())
+                    || range.studentCount() == null)
+            {
+                throw new IllegalStateException("管理员课程范围包含授权组织外或不完整记录");
+            }
+            try
+            {
+                studentTotal = Math.addExact(studentTotal, range.studentCount());
+            }
+            catch (ArithmeticException exception)
+            {
+                throw new IllegalStateException("管理员课程范围学生数溢出", exception);
+            }
+            scopes.add(new CourseScope(range.teachingClassId(), range.bindingId(),
+                    range.courseSpaceId(), range.organizationId(), range.className(),
+                    range.courseName(), range.studentCount()));
+        }
+        if (studentTotal != result.studentCount())
+        {
+            throw new IllegalStateException("管理员课程范围学生合计与明细不一致");
+        }
+        return List.copyOf(scopes);
     }
 
     /**
