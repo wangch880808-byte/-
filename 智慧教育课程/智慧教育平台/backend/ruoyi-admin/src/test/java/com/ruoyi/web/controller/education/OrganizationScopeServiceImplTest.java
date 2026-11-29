@@ -54,6 +54,22 @@ class OrganizationScopeServiceImplTest {
     }
 
     @Test
+    void returnsAllForSuperAdminWithoutRoles() {
+        LoginUser loginUser = loginUser(1L, 1L, null);
+        SysDept school = dept(1L, 0L, "0");
+        when(schoolScope.visibleDepartments("education:overview:admin")).thenReturn(List.of(school));
+        when(schoolScope.schools(anyList())).thenReturn(List.of(school));
+        when(schoolScope.schoolIdOf(1L)).thenReturn(1L);
+
+        OrganizationScope scope = service.currentScope(loginUser, "education:overview:admin");
+
+        assertEquals(OrganizationScope.TYPE_ALL, scope.getScopeType());
+        assertTrue(scope.isAllSchools());
+        assertEquals(List.of(1L), scope.getAttributionSchoolIds());
+        assertEquals(List.of(1L), scope.getOrganizationIds());
+    }
+
+    @Test
     void returnsOrganizationIdsForNormalAdmin() {
         LoginUser loginUser = loginUser(2L, 11L, role(2L, Constants.Dept.DATA_SCOPE_DEPT));
         SysDept school = dept(1L, 0L, "0");
@@ -103,7 +119,7 @@ class OrganizationScopeServiceImplTest {
         SysUser user = new SysUser();
         user.setUserId(userId);
         user.setDeptId(deptId);
-        user.setRoles(List.of(role));
+        user.setRoles(role == null ? List.of() : List.of(role));
         return new LoginUser(userId, deptId, user, Set.of());
     }
 

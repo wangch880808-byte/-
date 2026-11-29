@@ -92,12 +92,13 @@ public class OrganizationScopeServiceImpl implements OrganizationScopeService {
 
     private OrganizationScope compute(LoginUser loginUser, String permission) {
         SysUser user = loginUser.getUser();
-        List<SysRole> roles = qualifyingRoles(user, permission);
-        if (roles.isEmpty()) {
+        boolean superAdmin = user.isAdmin();
+        List<SysRole> roles = superAdmin ? List.of() : qualifyingRoles(user, permission);
+        if (!superAdmin && roles.isEmpty()) {
             return empty(loginUser, permission);
         }
 
-        boolean allSchools = user.isAdmin() || roles.stream()
+        boolean allSchools = superAdmin || roles.stream()
                 .anyMatch(role -> Constants.Dept.DATA_SCOPE_ALL.equals(role.getDataScope()));
         List<SysDept> visible = scope.visibleDepartments(permission);
 
