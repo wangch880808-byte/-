@@ -1,0 +1,83 @@
+[INFO] Scanning for projects...
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Build Order:
+[INFO]
+[INFO] ruoyi                                                              [pom]
+[INFO] ruoyi-common                                                       [jar]
+[INFO] ruoyi-education                                                    [jar]
+[INFO]
+[INFO] --------------------------< com.ruoyi:ruoyi >---------------------------
+[INFO] Building ruoyi 3.9.2                                               [1/3]
+[INFO]   from pom.xml
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO]
+[INFO] -----------------------< com.ruoyi:ruoyi-common >-----------------------
+[INFO] Building ruoyi-common 3.9.2                                        [2/3]
+[INFO]   from ruoyi-common\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.4.0:resources (default-resources) @ ruoyi-common ---
+[INFO] skip non existing resourceDirectory G:\智慧教育全过程\_workspace\6-02-vue-real-backend-20261128\智慧教育课程\智慧教育平台\backend\ruoyi-common\src\main\resources
+[INFO]
+[INFO] --- compiler:3.13.0:compile (default-compile) @ ruoyi-common ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO]
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ ruoyi-common ---
+[INFO] skip non existing resourceDirectory G:\智慧教育全过程\_workspace\6-02-vue-real-backend-20261128\智慧教育课程\智慧教育平台\backend\ruoyi-common\src\test\resources
+[INFO]
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ ruoyi-common ---
+[INFO] No sources to compile
+[INFO]
+[INFO] --- surefire:3.5.4:test (default-test) @ ruoyi-common ---
+[INFO] No tests to run.
+[INFO]
+[INFO] ---------------------< com.ruoyi:ruoyi-education >----------------------
+[INFO] Building ruoyi-education 3.9.2                                     [3/3]
+[INFO]   from ruoyi-education\pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.4.0:resources (default-resources) @ ruoyi-education ---
+[INFO] Copying 15 resources from src\main\resources to target\classes
+[INFO]
+[INFO] --- compiler:3.13.0:compile (default-compile) @ ruoyi-education ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO]
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ ruoyi-education ---
+[INFO] Copying 3 resources from src\test\resources to target\test-classes
+[INFO]
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ ruoyi-education ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 44 source files with javac [debug parameters target 17] to target\test-classes
+[INFO]
+[INFO] --- surefire:3.5.4:test (default-test) @ ruoyi-education ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO]
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.ruoyi.education.course.api.impl.EduAdminOrganizationScopeServiceTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.742 s -- in com.ruoyi.education.course.api.impl.EduAdminOrganizationScopeServiceTest
+[INFO] Running com.ruoyi.education.course.api.impl.EduAdminOrganizationScopeWiringTest
+Standard Commons Logging discovery in action with spring-jcl: please remove commons-logging.jar from classpath in order to avoid potential conflicts
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.420 s -- in com.ruoyi.education.course.api.impl.EduAdminOrganizationScopeWiringTest
+[INFO] Running com.ruoyi.education.course.mapper.AdminOrganizationScopeMapperTest
+NORMAL status=OK rangeCount=2 studentCount=4
+OVERLAP status=UNAVAILABLE rangeCount=null studentCount=null
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.722 s -- in com.ruoyi.education.course.mapper.AdminOrganizationScopeMapperTest
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] ------------------------------------------------------------------------
+[INFO] Reactor Summary for ruoyi 3.9.2:
+[INFO]
+[INFO] ruoyi .............................................. SUCCESS [  0.004 s]
+[INFO] ruoyi-common ....................................... SUCCESS [  1.880 s]
+[INFO] ruoyi-education .................................... SUCCESS [ 15.700 s]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  18.164 s
+[INFO] Finished at: 2026-11-30T13:23:25+08:00
+[INFO] ------------------------------------------------------------------------

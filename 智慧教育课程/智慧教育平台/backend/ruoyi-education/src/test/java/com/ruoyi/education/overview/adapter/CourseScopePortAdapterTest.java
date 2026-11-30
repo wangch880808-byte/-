@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +31,12 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import com.ruoyi.common.core.domain.entity.SysRole;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
+import com.ruoyi.common.core.domain.model.OrganizationScope;
+import com.ruoyi.common.core.service.OrganizationScopeService;
+import com.ruoyi.education.course.api.EduAdminOrganizationClassRange;
+import com.ruoyi.education.course.api.EduAdminOrganizationScopeResult;
+import com.ruoyi.education.course.api.EduAdminOrganizationScopeService;
+import com.ruoyi.education.course.api.EduAdminOrganizationScopeStatus;
 import com.ruoyi.education.course.api.EduClassBindingRef;
 import com.ruoyi.education.course.api.EduClassRef;
 import com.ruoyi.education.course.api.EduCourseAccessService;
@@ -57,6 +66,8 @@ class CourseScopePortAdapterTest
 
     private EduMembershipTimelineService membershipTimeline;
 
+    private EduAdminOrganizationScopeService adminScopeService;
+
     private CourseScopePortAdapter adapter;
 
     @BeforeEach
@@ -64,8 +75,9 @@ class CourseScopePortAdapterTest
     {
         courseAccess = mock(EduCourseAccessService.class);
         membershipTimeline = mock(EduMembershipTimelineService.class);
+        adminScopeService = mock(EduAdminOrganizationScopeService.class);
         adapter = new CourseScopePortAdapter(courseAccess, membershipTimeline,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                adminScopeService, Clock.fixed(NOW, ZoneOffset.UTC));
         authenticate(USER_ID, "teacher");
     }
 
@@ -277,10 +289,103 @@ class CourseScopePortAdapterTest
     }
 
     @Test
-    void adminOrganizationScopeIsNotConnectedYet()
+    void adminOrganizationScopeUsesOnlySnapshotOrganizationIds()
     {
-        assertThrows(UnsupportedOperationException.class,
-                () -> adapter.findOrganizationScopes(9001L));
+        OrganizationScope scope = organizationScope(List.of(20L, 21L), null, false);
+        when(adminScopeService.listAuthorizedRanges(eq(List.of(20L, 21L))))
+                .thenReturn(EduAdminOrganizationScopeResult.ok(List.of(
+                        range(20L, 100L, 200L, 300L, 3L)), 3L, NOW));
+
+        List<CourseScope> scopes = adapter.findOrganizationScopes(scope);
+
+        assertEquals(1, scopes.size());
+        assertEquals(20L, scopes.get(0).organizationId());
+        assertEquals(100L, scopes.get(0).teachingClassId());
+        assertEquals(3L, scopes.get(0).studentCount());
+        verify(adminScopeService).listAuthorizedRanges(List.of(20L, 21L));
+    }
+
+    @Test
+    void allSchoolsFlagDoesNotSkipOrganizationFilter()
+    {
+        OrganizationScope scope = OrganizationScope.ok(7L, 100L, 1L, List.of(1L),
+                List.of(20L), List.of(), List.of(), OrganizationScope.TYPE_ALL, true,
+                null, false, OrganizationScopeService.ADMIN_OVERVIEW_PERMISSION, NOW);
+        when(adminScopeService.listAuthorizedRanges(List.of(20L)))
+                .thenReturn(EduAdminOrganizationScopeResult.ok(List.of(
+                        range(20L, 100L, 200L, 300L, 1L)), 1L, NOW));
+
+        assertEquals(1, adapter.findOrganizationScopes(scope).size());
+        verify(adminScopeService).listAuthorizedRanges(List.of(20L));
+    }
+
+    @Test
+    void selfOnlyScopeDoesNotBackfillDepartmentOrQueryCourses()
+    {
+        OrganizationScope scope = organizationScope(List.of(), 7L, true);
+
+        assertTrue(adapter.findOrganizationScopes(scope).isEmpty());
+        verify(adminScopeService, never()).listAuthorizedRanges(anyCollection());
+    }
+
+    @Test
+    void courseNoDataIsEmptyAndSourceUnavailableFailsClosed()
+    {
+        OrganizationScope scope = organizationScope(List.of(20L), null, false);
+        when(adminScopeService.listAuthorizedRanges(List.of(20L)))
+                .thenReturn(EduAdminOrganizationScopeResult.noData(NOW))
+                .thenReturn(EduAdminOrganizationScopeResult.unavailable(NOW, "db down"));
+
+        assertTrue(adapter.findOrganizationScopes(scope).isEmpty());
+        assertThrows(IllegalStateException.class, () -> adapter.findOrganizationScopes(scope));
+    }
+
+    @Test
+    void courseRangeOutsideAuthorizedOrganizationFailsClosed()
+    {
+        OrganizationScope scope = organizationScope(List.of(20L), null, false);
+        when(adminScopeService.listAuthorizedRanges(List.of(20L)))
+                .thenReturn(EduAdminOrganizationScopeResult.ok(List.of(
+                        range(99L, 100L, 200L, 300L, 3L)), 3L, NOW));
+
+        assertThrows(IllegalStateException.class, () -> adapter.findOrganizationScopes(scope));
+    }
+
+    @Test
+    void courseCountMismatchFailsClosed()
+    {
+        OrganizationScope scope = organizationScope(List.of(20L), null, false);
+        when(adminScopeService.listAuthorizedRanges(List.of(20L)))
+                .thenReturn(new EduAdminOrganizationScopeResult(
+                        EduAdminOrganizationScopeStatus.OK, 1, 99L,
+                        List.of(range(20L, 100L, 200L, 300L, 3L)), NOW, null));
+
+        assertThrows(IllegalStateException.class, () -> adapter.findOrganizationScopes(scope));
+    }
+
+    @Test
+    void organizationUnavailableSnapshotFailsClosed()
+    {
+        OrganizationScope scope = OrganizationScope.unavailable(7L, 100L, 1L,
+                OrganizationScopeService.ADMIN_OVERVIEW_PERMISSION, NOW, "db down");
+
+        assertThrows(IllegalStateException.class, () -> adapter.findOrganizationScopes(scope));
+    }
+
+    private OrganizationScope organizationScope(List<Long> organizationIds, Long selfUserId,
+            boolean selfOnly)
+    {
+        String type = selfOnly ? OrganizationScope.TYPE_SELF : OrganizationScope.TYPE_CUSTOM;
+        return OrganizationScope.ok(7L, 100L, 1L, List.of(1L), organizationIds,
+                List.of(), List.of(), type, false, selfUserId, selfOnly,
+                OrganizationScopeService.ADMIN_OVERVIEW_PERMISSION, NOW);
+    }
+
+    private EduAdminOrganizationClassRange range(Long organizationId, Long classId,
+            Long bindingId, Long courseSpaceId, Long studentCount)
+    {
+        return new EduAdminOrganizationClassRange(organizationId, classId, "教学班" + classId,
+                "C" + classId, "ACTIVE", bindingId, courseSpaceId, "课程", studentCount);
     }
 
     private void authenticate(long userId, String roleKey)

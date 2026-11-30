@@ -27,6 +27,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.ruoyi.common.core.domain.model.OrganizationScope;
+import com.ruoyi.common.core.domain.model.OrganizationScopeStatus;
 import com.ruoyi.education.overview.domain.AssignmentTodo;
 import com.ruoyi.education.overview.domain.CourseScope;
 import com.ruoyi.education.overview.domain.GradeTodo;
@@ -264,7 +266,7 @@ class OverviewQueryServiceTest
         AssignmentTodoPort assignmentPort = mock(AssignmentTodoPort.class);
         GradeTodoPort gradePort = mock(GradeTodoPort.class);
         NoticeSummaryPort noticePort = mock(NoticeSummaryPort.class);
-        when(coursePort.findOrganizationScopes(1L))
+        when(coursePort.findOrganizationScopes(any()))
                 .thenReturn(List.of(scope(13L, 102L, 40L)));
         when(sessionPort.findSessions(any(), any()))
                 .thenReturn(Map.of(102L, List.of(session(102L, "RUNNING"))));
@@ -274,13 +276,104 @@ class OverviewQueryServiceTest
                 .thenReturn(Map.of(102L, new GradeTodo(102L, 400L, 5L, 1L)));
 
         OverviewResponse response = service(coursePort, sessionPort, assignmentPort,
-                gradePort, noticePort).adminOverview(1L, WINDOW);
+                gradePort, noticePort).adminOverview(organizationScope(1L), WINDOW);
 
         assertItem(response, "admin.class.count", OverviewStatus.OK, 1L);
         assertItem(response, "admin.student.count", OverviewStatus.OK, 40L);
         assertItem(response, "admin.session.running", OverviewStatus.OK, 1L);
         assertItem(response, "admin.assignment.pending", OverviewStatus.OK, 6L);
         assertItem(response, "admin.grade.pending", OverviewStatus.OK, 6L);
+        assertNull(response.scopeNotice());
+    }
+
+    @Test
+    void adminOverviewNoDataAndUnavailableDoNotCallCoursePort()
+    {
+        CourseScopePort noDataPort = mock(CourseScopePort.class);
+        SessionStatusPort sessionPort = mock(SessionStatusPort.class);
+        AssignmentTodoPort assignmentPort = mock(AssignmentTodoPort.class);
+        GradeTodoPort gradePort = mock(GradeTodoPort.class);
+        NoticeSummaryPort noticePort = mock(NoticeSummaryPort.class);
+        OrganizationScope noData = OrganizationScope.noData(7L, 100L, 1L,
+                "education:overview:admin", AS_OF);
+
+        OverviewResponse noDataResponse = service(noDataPort, sessionPort, assignmentPort,
+                gradePort, noticePort).adminOverview(noData, WINDOW);
+
+        assertItem(noDataResponse, "admin.class.count", OverviewStatus.NO_DATA, null);
+        assertItem(noDataResponse, "admin.student.count", OverviewStatus.NO_DATA, null);
+        assertNull(noDataResponse.scopeNotice());
+        verifyNoInteractions(noDataPort, sessionPort, assignmentPort, gradePort, noticePort);
+
+        OrganizationScope unavailable = OrganizationScope.unavailable(7L, 100L, 1L,
+                "education:overview:admin", AS_OF, "db down");
+        OverviewResponse unavailableResponse = service(noDataPort, sessionPort, assignmentPort,
+                gradePort, noticePort).adminOverview(unavailable, WINDOW);
+
+        assertItem(unavailableResponse, "admin.class.count", OverviewStatus.UNAVAILABLE, null);
+        assertItem(unavailableResponse, "admin.student.count", OverviewStatus.UNAVAILABLE, null);
+        assertNull(unavailableResponse.scopeNotice());
+        verifyNoInteractions(noDataPort, sessionPort, assignmentPort, gradePort, noticePort);
+    }
+
+    @Test
+    void adminOverviewSelfOnlyIsNoDataWithNoticeAndNoCourseQuery()
+    {
+        CourseScopePort coursePort = mock(CourseScopePort.class);
+        SessionStatusPort sessionPort = mock(SessionStatusPort.class);
+        AssignmentTodoPort assignmentPort = mock(AssignmentTodoPort.class);
+        GradeTodoPort gradePort = mock(GradeTodoPort.class);
+        NoticeSummaryPort noticePort = mock(NoticeSummaryPort.class);
+        OrganizationScope self = organizationScope(List.of(), 7L, true);
+
+        OverviewResponse response = service(coursePort, sessionPort, assignmentPort,
+                gradePort, noticePort).adminOverview(self, WINDOW);
+
+        assertItem(response, "admin.class.count", OverviewStatus.NO_DATA, null);
+        assertItem(response, "admin.student.count", OverviewStatus.NO_DATA, null);
+        assertTrue(response.scopeNotice().contains("仅本人"));
+        verifyNoInteractions(coursePort, sessionPort, assignmentPort, gradePort, noticePort);
+    }
+
+    @Test
+    void adminOverviewMixedSelfUsesOrganizationRangesWithNotice()
+    {
+        CourseScopePort coursePort = mock(CourseScopePort.class);
+        SessionStatusPort sessionPort = mock(SessionStatusPort.class);
+        AssignmentTodoPort assignmentPort = mock(AssignmentTodoPort.class);
+        GradeTodoPort gradePort = mock(GradeTodoPort.class);
+        NoticeSummaryPort noticePort = mock(NoticeSummaryPort.class);
+        OrganizationScope mixed = organizationScope(List.of(20L), 7L, false);
+        when(coursePort.findOrganizationScopes(any()))
+                .thenReturn(List.of(scope(100L, 200L, 3L)));
+        when(sessionPort.findSessions(any(), any())).thenReturn(Map.of(200L, List.of(session(200L, "RUNNING"))));
+        when(assignmentPort.findBindingTodos(any(), any())).thenReturn(Map.of(200L, List.of(assignment(200L, 2L, 1L))));
+        when(gradePort.findPendingGrades(any())).thenReturn(Map.of(200L, new GradeTodo(200L, 1L, 0L, 0L)));
+
+        OverviewResponse response = service(coursePort, sessionPort, assignmentPort,
+                gradePort, noticePort).adminOverview(mixed, WINDOW);
+
+        assertItem(response, "admin.class.count", OverviewStatus.OK, 1L);
+        assertItem(response, "admin.student.count", OverviewStatus.OK, 3L);
+        assertTrue(response.scopeNotice().contains("SELF"));
+    }
+
+    @Test
+    void adminOverviewRealZeroStudentCountStaysOkZero()
+    {
+        CourseScopePort coursePort = mock(CourseScopePort.class);
+        SessionStatusPort sessionPort = mock(SessionStatusPort.class);
+        AssignmentTodoPort assignmentPort = mock(AssignmentTodoPort.class);
+        GradeTodoPort gradePort = mock(GradeTodoPort.class);
+        NoticeSummaryPort noticePort = mock(NoticeSummaryPort.class);
+        when(coursePort.findOrganizationScopes(any()))
+                .thenReturn(List.of(scope(100L, 200L, 0L)));
+
+        OverviewResponse response = service(coursePort, sessionPort, assignmentPort,
+                gradePort, noticePort).adminOverview(organizationScope(1L), WINDOW);
+
+        assertItem(response, "admin.class.count", OverviewStatus.OK, 1L);
+        assertItem(response, "admin.student.count", OverviewStatus.OK, 0L);
     }
 
     @Test
@@ -773,7 +866,7 @@ class OverviewQueryServiceTest
         AssignmentTodoPort assignmentPort = mock(AssignmentTodoPort.class);
         GradeTodoPort gradePort = mock(GradeTodoPort.class);
         NoticeSummaryPort noticePort = mock(NoticeSummaryPort.class);
-        when(coursePort.findOrganizationScopes(1L))
+        when(coursePort.findOrganizationScopes(any()))
                 .thenReturn(List.of(scope(13L, 102L, 40L)));
         when(sessionPort.findSessions(any(), any()))
                 .thenReturn(Map.of(102L, List.of(session(102L, "RUNNING"))));
@@ -784,7 +877,7 @@ class OverviewQueryServiceTest
         OverviewQueryService service = service(coursePort, sessionPort, assignmentPort,
                 gradePort, noticePort);
 
-        OverviewResponse response = service.adminOverview(1L, WINDOW);
+        OverviewResponse response = service.adminOverview(organizationScope(1L), WINDOW);
 
         assertItem(response, "admin.assignment.pending", OverviewStatus.UNAVAILABLE, null);
         assertItem(response, "admin.session.running", OverviewStatus.OK, 1L);
@@ -1045,6 +1138,20 @@ class OverviewQueryServiceTest
     {
         return new OverviewQueryService(coursePort, sessionPort, assignmentPort, gradePort,
                 noticePort, guard, aggregationExecutor, Duration.ofMillis(800), clock);
+    }
+
+    private OrganizationScope organizationScope(Long organizationId)
+    {
+        return organizationScope(List.of(organizationId), null, false);
+    }
+
+    private OrganizationScope organizationScope(List<Long> organizationIds, Long selfUserId,
+            boolean selfOnly)
+    {
+        String type = selfOnly ? OrganizationScope.TYPE_SELF : OrganizationScope.TYPE_CUSTOM;
+        return OrganizationScope.ok(1L, 100L, 1L, List.of(), organizationIds,
+                List.of(), List.of(), type, false, selfUserId, selfOnly,
+                "education:overview:admin", AS_OF);
     }
 
     private CourseScope scope(Long classId, Long bindingId, Long studentCount)

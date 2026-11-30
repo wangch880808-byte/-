@@ -24,6 +24,8 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.ruoyi.common.core.domain.model.OrganizationScope;
+import com.ruoyi.common.core.domain.model.OrganizationScopeStatus;
 import com.ruoyi.education.overview.domain.AssignmentTodo;
 import com.ruoyi.education.overview.domain.CourseScope;
 import com.ruoyi.education.overview.domain.GradeTodo;
@@ -340,22 +342,39 @@ public class OverviewQueryService
     /**
      * 管理员管理总览。
      *
-     * @param organizationId 当前管理员获授权组织 ID，不能为空
-     * @param window         时间窗，不能为空
+     * @param organizationScope 请求线程捕获的管理员组织范围快照，不能为空
+     * @param window            时间窗，不能为空
      * @return 管理员总览响应，至少包含一个 item
      * @throws OverviewAccessDeniedException 管理员组织范围缺失
      * @throws OverviewValidationException   时间窗为空
      */
-    public OverviewResponse adminOverview(Long organizationId, OverviewWindow window)
+    public OverviewResponse adminOverview(OrganizationScope organizationScope,
+            OverviewWindow window)
     {
-        requireOrganization(organizationId);
+        requireOrganizationScope(organizationScope);
         requireWindow(window);
 
         RequestBudget budget = new RequestBudget(overallTimeout, nanoClock);
-        OverviewSourceResult<List<CourseScope>> scopeResult = awaitSingle(
-                SOURCE_COURSE,
-                () -> courseScopePort.findOrganizationScopes(organizationId), budget);
-        ScopeView scopeView = organizationScopeView(scopeResult);
+        ScopeView scopeView;
+        String scopeNotice = adminScopeNotice(organizationScope);
+        if (organizationScope.getStatus() == OrganizationScopeStatus.UNAVAILABLE)
+        {
+            scopeView = new ScopeView(OverviewStatus.UNAVAILABLE, List.of());
+        }
+        else if (organizationScope.getStatus() == OrganizationScopeStatus.NO_DATA
+                || organizationScope.getOrganizationIds() == null
+                || organizationScope.getOrganizationIds().isEmpty())
+        {
+            // SELF 单独或没有明确组织节点：不补传部门，不调用课程统计。
+            scopeView = new ScopeView(OverviewStatus.NO_DATA, List.of());
+        }
+        else
+        {
+            OverviewSourceResult<List<CourseScope>> scopeResult = awaitSingle(
+                    SOURCE_COURSE,
+                    () -> courseScopePort.findOrganizationScopes(organizationScope), budget);
+            scopeView = organizationScopeView(scopeResult);
+        }
 
         Set<Long> bindingIds = bindingIds(scopeView.scopes());
         // 没有课程空间绑定时不调用批量端口，避免空集合被适配器误判为源失败。
@@ -389,7 +408,7 @@ public class OverviewQueryService
                 resultNow(assignmentsFuture, SOURCE_ASSIGNMENT), bindingIds, "/admin/assignments"));
         items.add(gradeItem("admin.grade.pending", resultNow(gradesFuture, SOURCE_GRADE),
                 bindingIds, "/admin/grades"));
-        return response(window, items);
+        return response(window, items, scopeNotice);
     }
 
     /**
@@ -773,6 +792,12 @@ public class OverviewQueryService
         return OverviewResponse.of(clock.instant(), window, items);
     }
 
+    private OverviewResponse response(OverviewWindow window, List<OverviewItem> items,
+            String scopeNotice)
+    {
+        return OverviewResponse.of(clock.instant(), window, items, scopeNotice);
+    }
+
     private <T> OverviewSourceResult<T> awaitSingle(String source, Supplier<T> supplier,
             RequestBudget budget)
     {
@@ -937,6 +962,36 @@ public class OverviewQueryService
         {
             throw new OverviewAccessDeniedException("管理员组织范围缺失");
         }
+    }
+
+    private void requireOrganizationScope(OrganizationScope organizationScope)
+    {
+        if (organizationScope == null || organizationScope.getStatus() == null)
+        {
+            throw new OverviewAccessDeniedException("管理员组织范围缺失");
+        }
+    }
+
+    /**
+     * 管理员页面的范围说明。仅 SELF 单独或 SELF 与其他角色混合时提示；
+     * 当前课程契约不统计个人范围记录。
+     */
+    private String adminScopeNotice(OrganizationScope organizationScope)
+    {
+        if (organizationScope.getStatus() != OrganizationScopeStatus.OK)
+        {
+            return null;
+        }
+        if (organizationScope.isSelfOnly())
+        {
+            return "当前账号仅本人范围；管理员课程统计不纳入个人范围记录。";
+        }
+        if (organizationScope.getSelfUserId() != null
+                && !organizationScope.getOrganizationIds().isEmpty())
+        {
+            return "当前统计仅纳入明确授权组织；SELF 个人范围记录未纳入。";
+        }
+        return null;
     }
 
     private void requireWindow(OverviewWindow window)

@@ -3,6 +3,7 @@ package com.ruoyi.education.overview.port;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import com.ruoyi.common.core.domain.model.OrganizationScope;
 import com.ruoyi.education.overview.domain.CourseScope;
 
 /**
@@ -37,9 +38,14 @@ public interface CourseScopePort
     /**
      * 查询管理员授权组织下的教学班范围。
      *
-     * @param organizationId 组织 ID，不能为空
-     * @return 组织内教学班范围；无班级时返回空 List
+     * <p>参数必须是第一组 {@code OrganizationScopeService.captureCurrent()} 在
+     * 请求线程捕获的不可变快照。实现只使用其中的 {@code organizationIds} 过滤；
+     * 不得使用 deptId、schoolId、attributionSchoolIds 或 allSchools 替代。
+     * 仅本人范围（organizationIds 为空）应返回空 List，不补传部门。</p>
+     *
+     * @param organizationScope 管理员组织范围快照，不能为空
+     * @return 组织内教学班范围；无范围时返回空 List
      * @throws com.ruoyi.education.overview.exception.OverviewValidationException 参数为空
      */
-    List<CourseScope> findOrganizationScopes(Long organizationId);
+    List<CourseScope> findOrganizationScopes(OrganizationScope organizationScope);
 }

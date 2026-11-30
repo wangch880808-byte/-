@@ -49,6 +49,19 @@ class OverviewResponseTest
     }
 
     @Test
+    void keepsAdminScopeNoticeAndRejectsBlankNotice()
+    {
+        OverviewItem item = OverviewItem.noData("admin.class.count", "COUNT", "course", null);
+        OverviewResponse response = OverviewResponse.of(
+                Instant.parse("2026-10-30T06:00:00Z"), WINDOW, List.of(item),
+                "仅本人范围未纳入个人记录");
+        assertEquals("仅本人范围未纳入个人记录", response.scopeNotice());
+
+        assertThrows(OverviewValidationException.class, () -> OverviewResponse.of(
+                Instant.parse("2026-10-30T06:00:00Z"), WINDOW, List.of(item), " "));
+    }
+
+    @Test
     void emptyItemsAreRejected()
     {
         assertThrows(OverviewValidationException.class, () -> OverviewResponse.of(

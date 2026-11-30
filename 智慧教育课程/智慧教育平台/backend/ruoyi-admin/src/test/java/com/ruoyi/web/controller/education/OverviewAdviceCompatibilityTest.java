@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.service.OrganizationScopeService;
 import com.ruoyi.education.course.exception.AnnouncementNotFoundException;
 import com.ruoyi.education.course.exception.NoticeNotFoundException;
 import com.ruoyi.education.course.web.AnnouncementExceptionHandler;
@@ -59,6 +60,8 @@ class OverviewAdviceCompatibilityTest
 
     private OverviewIdentityProvider identityProvider;
 
+    private OrganizationScopeService organizationScopeService;
+
     private MockMvc mockMvc;
 
     /**
@@ -70,8 +73,9 @@ class OverviewAdviceCompatibilityTest
         queryService = mock(OverviewQueryService.class);
         windowFactory = mock(OverviewWindowFactory.class);
         identityProvider = mock(OverviewIdentityProvider.class);
+        organizationScopeService = mock(OrganizationScopeService.class);
         OverviewController overviewController = new OverviewController(queryService,
-                windowFactory, identityProvider);
+                windowFactory, identityProvider, organizationScopeService);
         mockMvc = MockMvcBuilders.standaloneSetup(overviewController, new ProbeController())
                 .setControllerAdvice(new EduApiExceptionAdvice(),
                         new OverviewExceptionHandler(),

@@ -46,7 +46,7 @@
 - 端口结果在聚合边界校验：列表含 null、Map 缺 key/值为 null、`SessionStatus`/`GradeTodo`/按绑定的 `AssignmentTodo` 的 `bindingId` 与 key 不一致、`NoticeSummary.recipientUserId` 与请求用户不一致，均使受影响指标为 `UNAVAILABLE`，不返回假零，也不让 NPE 变成整个请求 500；独立通知来源仍按自身结果处理。
 - 学生/管理员端点的方法签名不接收 `classId`、`date`、`organizationId`；Spring MVC 默认不会因未知查询参数返回 400，但前端不得发送这些参数。
 - 身份由服务端认证上下文取得，前端不传 `userId`/`studentId`。
-- 管理员组织范围由服务端 `SecurityUtils.getDeptId()` 取得，前端不传 `organizationId`；为 null 时业务码 403。
+- 管理员总览组织范围由请求线程 `OrganizationScopeService.captureCurrent()` 捕获，前端不传 `organizationId`；无权限为 403，空范围/来源失败分别 NO_DATA/UNAVAILABLE。
 
 ## 2. 通用响应
 
@@ -434,4 +434,4 @@
   待办保持原样。
 - 新增 `GET /education/teacher/overview/scopes`、`GET /education/student/today-todos/scopes`，权限与
   对应总览端点一致，身份只取服务端认证上下文。
-- 管理员统计仍不接入 `deptId`；所需第一组公开组织/学校范围契约见来源导航文档第 3 节。
+- 管理员班级数/学生数已改用第一组 `OrganizationScopeService` 请求线程快照和第二组 `EduAdminOrganizationScopeService`；管理员待办仍保持 NO_DATA。详见来源导航文档第 3 节。

@@ -38,6 +38,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.core.domain.model.OrganizationScope;
+import com.ruoyi.common.core.service.OrganizationScopeService;
 import com.ruoyi.education.course.exception.AnnouncementNotFoundException;
 import com.ruoyi.education.course.exception.NoticeNotFoundException;
 import com.ruoyi.education.course.web.AnnouncementExceptionHandler;
@@ -73,6 +75,8 @@ class OverviewControllerTest
 
     private OverviewIdentityProvider identityProvider;
 
+    private OrganizationScopeService organizationScopeService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -80,10 +84,11 @@ class OverviewControllerTest
     {
         queryService = mock(OverviewQueryService.class);
         identityProvider = mock(OverviewIdentityProvider.class);
+        organizationScopeService = mock(OrganizationScopeService.class);
         OverviewWindowFactory windowFactory = new OverviewWindowFactory(
                 Clock.fixed(AS_OF, ZoneOffset.UTC));
         OverviewController controller = new OverviewController(queryService, windowFactory,
-                identityProvider);
+                identityProvider, organizationScopeService);
         ObjectMapper objectMapper = new ObjectMapper();
         SimpleModule instantModule = new SimpleModule();
         instantModule.addSerializer(Instant.class, new JsonSerializer<Instant>()
@@ -210,16 +215,18 @@ class OverviewControllerTest
     }
 
     @Test
-    void adminOverviewReturnsOk() throws Exception
+    void adminOverviewUsesCapturedSnapshot() throws Exception
     {
-        when(identityProvider.currentOrganizationId()).thenReturn(1L);
-        when(queryService.adminOverview(eq(1L), any(OverviewWindow.class)))
+        OrganizationScope scope = organizationScope(1L);
+        when(organizationScopeService.captureCurrent()).thenReturn(scope);
+        when(queryService.adminOverview(eq(scope), any(OverviewWindow.class)))
                 .thenReturn(response("admin.class.count", OverviewStatus.OK, "3"));
 
         mockMvc.perform(get("/education/admin/overview"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.items[0].metricCode").value("admin.class.count"));
+        verify(organizationScopeService).captureCurrent();
     }
 
     @Test
@@ -270,7 +277,7 @@ class OverviewControllerTest
     @Test
     void missingAdminOrganizationMapsTo403() throws Exception
     {
-        when(identityProvider.currentOrganizationId()).thenReturn(null);
+        when(organizationScopeService.captureCurrent()).thenReturn(null);
         when(queryService.adminOverview(isNull(), any(OverviewWindow.class)))
                 .thenThrow(new OverviewAccessDeniedException("管理员组织范围缺失"));
 
@@ -360,6 +367,14 @@ class OverviewControllerTest
         Method method = OverviewController.class.getMethod(methodName, parameterTypes);
         PreAuthorize annotation = method.getAnnotation(PreAuthorize.class);
         assertEquals(expected, annotation.value());
+    }
+
+    private OrganizationScope organizationScope(Long organizationId)
+    {
+        return OrganizationScope.ok(7L, 100L, 1L, List.of(),
+                List.of(organizationId), List.of(), List.of(),
+                OrganizationScope.TYPE_CUSTOM, false, null, false,
+                OrganizationScopeService.ADMIN_OVERVIEW_PERMISSION, AS_OF);
     }
 
     private OverviewResponse response(String metricCode, OverviewStatus status, String value)
