@@ -1,0 +1,10 @@
+2026-11-30T05:22:04.250142Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-file-priv: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-11-30T05:22:04.250187Z 0 [System] [MY-010116] [Server] D:\develop\MySQL\MySQL Server 8.0\bin\mysqld.exe (mysqld 8.0.43) starting as process 12476
+2026-11-30T05:22:04.298479Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-11-30T05:22:17.916106Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-11-30T05:22:22.601244Z 0 [System] [MY-010229] [Server] Starting XA crash recovery...
+2026-11-30T05:22:22.609919Z 0 [System] [MY-010232] [Server] XA crash recovery finished.
+2026-11-30T05:22:22.979254Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-11-30T05:22:22.979309Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-11-30T05:22:24.799252Z 6 [System] [MY-013172] [Server] Received SHUTDOWN from user boot. Shutting down mysqld (Version: 8.0.43).
+2026-11-30T05:22:29.100331Z 0 [System] [MY-010910] [Server] D:\develop\MySQL\MySQL Server 8.0\bin\mysqld.exe: Shutdown complete (mysqld 8.0.43)  MySQL Community Server - GPL.

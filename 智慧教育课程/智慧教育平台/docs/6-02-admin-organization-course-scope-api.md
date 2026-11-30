@@ -33,6 +33,9 @@
   `published_at <= at` 且 `(ended_at IS NULL OR ended_at > at)`。
 - 当前有效学生：
   `joined_at <= at` 且 `(left_at IS NULL OR left_at > at)`。
+- 同班同一学生在统计时点存在多条有效成员段属于来源违约，即使各段的
+  `left_at` 都为未来时间、满足现有唯一约束，也返回 `UNAVAILABLE`；不以
+  `COUNT(DISTINCT user_id)` 静默修正。检测与原始计数在同一条批量查询中完成。
 - 一个当前有效绑定一条记录；同一教学班多个绑定会重复出现。
 - 没有当前绑定的教学班仍保留一条 `bindingId/courseSpaceId` 为 null 的记录。
 - `rangeCount` 是记录条数，`studentCount` 是逐条学生数之和；不按教学班去重，
@@ -46,7 +49,7 @@
 | --- | --- |
 | 授权组织内存在 ACTIVE 教学班范围 | `OK`，含范围和计数 |
 | 输入组织为空，或授权组织内确实没有范围 | `NO_DATA`，两个计数为 null |
-| 数据库/来源查询失败，或行字段不完整 | `UNAVAILABLE`，两个计数为 null |
+| 数据库/来源查询失败、行字段不完整或同班成员段重叠 | `UNAVAILABLE`，两个计数为 null、范围为空 |
 | `organizationIds` 为 null 或含非正整数 | `IllegalArgumentException`（调用方编程错误） |
 
 ## 4. 调用示例
@@ -80,3 +83,14 @@ List<EduAdminOrganizationClassRange> ranges = result.ranges();
 
 不要把第一组 `captureCurrent()` 放进异步源线程；本契约可以接收捕获后的
 organizationIds 并在异步线程执行，因为不再依赖 `PermissionContextHolder`。
+
+## 5. 装配与发布前置条件（2026-11-30）
+
+原 #48@8d6d0d8 同时提供生产构造器和固定时钟测试构造器，却未标记生产构造器。
+真实完整应用曾因此启动失败：`No default constructor found`。`732e78a` 已采用
+`@Autowired` 显式选择生产构造器；本轮另在 #48 基线上建立普通新增提交
+`29867f08073b4fb7367c00cac7922a379d42ea4c`，包含同一修复及轻量 Spring
+容器装配回归，并普通合入第六组当前分支。该回归未手工 new 服务，不提供 Clock Bean。
+
+**正式发布时 #48 必须先包含该修复及本轮重叠成员检测，不能先把无法启动的旧版本合入 main。**
+限定测试、隔离 MySQL 和同步说明见 [独立复审收口记录](6-03-admin-stats-review-20261130.md)。

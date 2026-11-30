@@ -1,0 +1,47 @@
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+project = Path('G:/智慧教育全过程/_workspace/6-02-vue-real-backend-20261128/智慧教育课程/智慧教育平台')
+mapper = project / 'backend/ruoyi-education/src/main/resources/mapper/education/AdminOrganizationScopeMapper.xml'
+test = project / 'backend/ruoyi-education/src/test/java/com/ruoyi/education/course/mapper/AdminOrganizationScopeMapperTest.java'
+root = ET.parse(mapper).getroot()
+query = root.find("select[@id='selectAuthorizedClassRanges']")
+for include in query.findall('include'):
+    include.text = '(10)'
+sql = ''.join(query.itertext()).replace('#{at}', "'2026-11-28 00:00:00.000'").strip()
+ddls = re.findall(r'statement.execute\("""\s*(CREATE TABLE.*?)\s*"""\);', test.read_text(encoding='utf-8'), re.S)
+assert len(ddls) == 4
+ddl = '\n'.join(d.replace('TIMESTAMP(3)', 'DATETIME(3)').replace('END),', 'END) STORED,') + ';' for d in ddls)
+setup = """
+DROP DATABASE IF EXISTS admin_scope_sql_proof;
+CREATE DATABASE admin_scope_sql_proof;
+USE admin_scope_sql_proof;
+{ddl}
+INSERT INTO edu_teaching_class VALUES (100,10,'class','C','ACTIVE');
+INSERT INTO edu_course_space VALUES (1,'course1',NULL),(2,'course2',NULL);
+INSERT INTO edu_course_class_binding VALUES (1,100,1,'2026-11-20',NULL),(2,100,2,'2026-11-21',NULL);
+CREATE TABLE proof_results (
+    scenario VARCHAR(30), range_count INT, raw_student_sum INT, invalid_range_count INT,
+    success INT NOT NULL CHECK(success=1)
+);
+INSERT INTO edu_class_student(teaching_class_id,user_id,joined_at,left_at) VALUES
+    (100,7001,'2026-11-20','2026-11-29'),(100,7002,'2026-11-21','2026-11-30');
+INSERT INTO proof_results SELECT 'normal',COUNT(*),SUM(student_count),SUM(overlapping_members),
+    (COUNT(*)=2 AND SUM(student_count)=4 AND SUM(overlapping_members)=0) FROM ({sql}) ranges;
+UPDATE edu_class_student SET user_id=7001;
+INSERT INTO proof_results SELECT 'overlap',COUNT(*),SUM(student_count),SUM(overlapping_members),
+    (COUNT(*)=2 AND SUM(student_count)=4 AND SUM(overlapping_members)=2) FROM ({sql}) ranges;
+UPDATE edu_class_student SET left_at='2026-11-28' WHERE joined_at='2026-11-20';
+UPDATE edu_class_student SET joined_at='2026-11-28' WHERE joined_at='2026-11-21';
+INSERT INTO proof_results SELECT 'boundary',COUNT(*),SUM(student_count),SUM(overlapping_members),
+    (COUNT(*)=2 AND SUM(student_count)=2 AND SUM(overlapping_members)=0) FROM ({sql}) ranges;
+SELECT VERSION(),@@skip_networking INTO OUTFILE 'version.tsv';
+SELECT * FROM proof_results INTO OUTFILE 'results.tsv';
+SHUTDOWN;
+""".format(ddl=ddl, sql=sql)
+# init-file consumes one complete SQL statement per line.
+statements = [re.sub(r'\s+', ' ', s).strip() + ';' for s in setup.split(';') if s.strip()]
+Path('data-isolated/review-init.sql').write_text('\n'.join(statements)+'\n', encoding='utf-8')
+Path('rendered-query.sql').write_text(sql+';\n', encoding='utf-8')
+print('Prepared isolated init-file assertions from current Mapper XML; statements=', len(statements))
