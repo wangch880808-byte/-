@@ -9,7 +9,7 @@ import com.ruoyi.common.exception.ServiceException;
  * 管理员组织范围内的教学班/绑定/学生数快照。
  *
  * <p>该结果只供第六组管理员总览适配器使用。组织范围必须来自第一组
- * 请求线程捕获的 {@code AdminOrganizationScope}，不能由客户端指定。</p>
+ * 请求线程捕获的 {@code OrganizationScope}，不能由客户端指定。</p>
  *
  * <p>OK 时 {@code rangeCount} 等于 {@code ranges.size()}，且
  * {@code studentCount} 为各行学生数之和（未按教学班去重）；没有绑定或没有学生的

@@ -5,7 +5,7 @@ import java.util.Collection;
 /**
  * 第二组提供的管理员组织范围课程只读契约。
  *
- * <p>输入 organizationIds 必须来自第一组 {@code AdminOrganizationScopeProvider}
+ * <p>输入 organizationIds 必须来自第一组 {@code OrganizationScopeService}
  * 在请求线程捕获的快照；本接口不接收客户端传入的组织、用户或角色参数，也不
  * 自己重做组织权限判断。调用方不得把空集合当成“全部组织”。</p>
  *
