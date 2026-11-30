@@ -33,6 +33,14 @@ class EduSchoolScope {
         }
     }
 
+    List<SysDept> authorizedDepartments(String permission) {
+        return visibleDepartments(permission);
+    }
+
+    List<SysDept> attributionSchools(Collection<SysDept> visible) {
+        return schools(visible);
+    }
+
     List<SysDept> schools(Collection<SysDept> visible) {
         Map<Long, SysDept> byId = new LinkedHashMap<>();
         visible.forEach(department -> byId.putIfAbsent(department.getDeptId(), department));
@@ -47,6 +55,14 @@ class EduSchoolScope {
     static Set<Long> schoolIds(Collection<SysDept> visible) {
         return visible.stream().map(EduSchoolScope::rootDepartmentId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
+    }
+
+    Long schoolIdOf(Long deptId) {
+        if (deptId == null) {
+            return null;
+        }
+        SysDept department = departments.selectDeptById(deptId);
+        return department == null ? null : rootDepartmentId(department);
     }
 
     private static Long rootDepartmentId(SysDept department) {
