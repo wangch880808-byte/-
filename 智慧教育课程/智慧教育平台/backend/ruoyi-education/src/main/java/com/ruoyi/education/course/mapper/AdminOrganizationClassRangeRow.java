@@ -26,6 +26,18 @@ public class AdminOrganizationClassRangeRow
 
     private Long studentCount;
 
+    private Boolean overlappingMembers;
+
+    public Boolean getOverlappingMembers()
+    {
+        return overlappingMembers;
+    }
+
+    public void setOverlappingMembers(Boolean overlappingMembers)
+    {
+        this.overlappingMembers = overlappingMembers;
+    }
+
     public Long getOrganizationId()
     {
         return organizationId;

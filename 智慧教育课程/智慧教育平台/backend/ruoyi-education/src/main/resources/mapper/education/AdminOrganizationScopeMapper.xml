@@ -14,6 +14,7 @@
         <result property="courseSpaceId" column="course_space_id"/>
         <result property="courseName" column="course_name"/>
         <result property="studentCount" column="student_count"/>
+        <result property="overlappingMembers" column="overlapping_members"/>
     </resultMap>
 
     <sql id="organizationIds">
@@ -35,7 +36,14 @@
                   FROM edu_class_student cs
                  WHERE cs.teaching_class_id = tc.id
                    AND cs.joined_at &lt;= #{at}
-                   AND (cs.left_at IS NULL OR cs.left_at &gt; #{at})) AS student_count
+                   AND (cs.left_at IS NULL OR cs.left_at &gt; #{at})) AS student_count,
+               EXISTS (SELECT 1
+                         FROM edu_class_student cs
+                        WHERE cs.teaching_class_id = tc.id
+                          AND cs.joined_at &lt;= #{at}
+                          AND (cs.left_at IS NULL OR cs.left_at &gt; #{at})
+                        GROUP BY cs.user_id
+                       HAVING COUNT(*) &gt; 1) AS overlapping_members
           FROM edu_teaching_class tc
           LEFT JOIN edu_course_class_binding b
             ON b.teaching_class_id = tc.id
