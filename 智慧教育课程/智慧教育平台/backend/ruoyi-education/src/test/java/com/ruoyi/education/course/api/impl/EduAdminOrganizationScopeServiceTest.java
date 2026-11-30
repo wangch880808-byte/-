@@ -124,6 +124,41 @@ class EduAdminOrganizationScopeServiceTest
         assertNull(result.studentCount());
     }
 
+    @Test
+    void overlappingMembersMakesEntireSourceUnavailable()
+    {
+        AdminOrganizationScopeMapper mapper = mock(AdminOrganizationScopeMapper.class);
+        AdminOrganizationClassRangeRow invalid = row(10L, 100L, 1001L, 2L);
+        invalid.setOverlappingMembers(true);
+        when(mapper.selectAuthorizedClassRanges(anyCollection(), any()))
+                .thenReturn(List.of(row(10L, 101L, null, 0L), invalid));
+
+        EduAdminOrganizationScopeResult result = new EduAdminOrganizationScopeServiceImpl(mapper, CLOCK)
+                .listAuthorizedRanges(List.of(10L));
+
+        assertEquals(EduAdminOrganizationScopeStatus.UNAVAILABLE, result.status());
+        assertNull(result.rangeCount());
+        assertNull(result.studentCount());
+        assertTrue(result.ranges().isEmpty());
+        assertEquals(AS_OF, result.asOf());
+    }
+
+    @Test
+    void missingOverlapCheckIsUnavailable()
+    {
+        AdminOrganizationScopeMapper mapper = mock(AdminOrganizationScopeMapper.class);
+        AdminOrganizationClassRangeRow invalid = row(10L, 100L, 1000L, 2L);
+        invalid.setOverlappingMembers(null);
+        when(mapper.selectAuthorizedClassRanges(anyCollection(), any())).thenReturn(List.of(invalid));
+
+        EduAdminOrganizationScopeResult result = new EduAdminOrganizationScopeServiceImpl(mapper, CLOCK)
+                .listAuthorizedRanges(List.of(10L));
+
+        assertEquals(EduAdminOrganizationScopeStatus.UNAVAILABLE, result.status());
+        assertNull(result.studentCount());
+        assertTrue(result.ranges().isEmpty());
+    }
+
     private AdminOrganizationClassRangeRow row(Long organizationId, Long teachingClassId,
             Long bindingId, Long studentCount)
     {
@@ -137,6 +172,7 @@ class EduAdminOrganizationScopeServiceTest
         row.setCourseSpaceId(bindingId == null ? null : 200L + bindingId);
         row.setCourseName(bindingId == null ? null : "课程" + bindingId);
         row.setStudentCount(studentCount);
+        row.setOverlappingMembers(false);
         return row;
     }
 }

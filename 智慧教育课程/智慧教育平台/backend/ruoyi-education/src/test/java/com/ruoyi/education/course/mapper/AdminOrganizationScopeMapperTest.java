@@ -2,14 +2,18 @@ package com.ruoyi.education.course.mapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
+import java.lang.reflect.Constructor;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import javax.sql.DataSource;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -24,6 +28,9 @@ import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.ruoyi.education.course.api.EduAdminOrganizationScopeResult;
+import com.ruoyi.education.course.api.EduAdminOrganizationScopeStatus;
+import com.ruoyi.education.course.api.impl.EduAdminOrganizationScopeServiceImpl;
 
 class AdminOrganizationScopeMapperTest
 {
@@ -86,8 +93,13 @@ class AdminOrganizationScopeMapperTest
                 statement.execute("""
                         CREATE TABLE edu_class_student (
                             teaching_class_id BIGINT NOT NULL,
+                            user_id BIGINT NOT NULL,
                             joined_at TIMESTAMP(3) NOT NULL,
-                            left_at TIMESTAMP(3)
+                            left_at TIMESTAMP(3),
+                            active_user_id BIGINT GENERATED ALWAYS AS
+                                (CASE WHEN left_at IS NULL THEN user_id ELSE NULL END),
+                            UNIQUE(teaching_class_id, active_user_id),
+                            CHECK(left_at IS NULL OR left_at > joined_at)
                         )
                         """);
             }
@@ -103,12 +115,12 @@ class AdminOrganizationScopeMapperTest
             insertBinding(connection, 3L, 100L, 3L, AT.plusDays(1), null);
             insertBinding(connection, 4L, 102L, 1L, AT.minusDays(1), null);
             insertBinding(connection, 5L, 103L, 1L, AT.minusDays(1), null);
-            insertStudent(connection, 100L, AT.minusDays(10), null);
-            insertStudent(connection, 100L, AT.minusDays(5), AT.plusDays(1));
-            insertStudent(connection, 100L, AT.minusDays(1), AT.minusHours(2));
-            insertStudent(connection, 100L, AT.plusDays(1), null);
-            insertStudent(connection, 101L, AT.minusDays(3), null);
-            insertStudent(connection, 103L, AT.minusDays(1), null);
+            insertStudent(connection, 100L, 7001L, AT.minusDays(10), null);
+            insertStudent(connection, 100L, 7002L, AT.minusDays(5), AT.plusDays(1));
+            insertStudent(connection, 100L, 7003L, AT.minusDays(1), AT.minusHours(2));
+            insertStudent(connection, 100L, 7004L, AT.plusDays(1), null);
+            insertStudent(connection, 101L, 7001L, AT.minusDays(3), null);
+            insertStudent(connection, 103L, 7001L, AT.minusDays(1), null);
         }
     }
 
@@ -132,6 +144,11 @@ class AdminOrganizationScopeMapperTest
             assertNull(rows.get(2).getBindingId());
             assertNull(rows.get(2).getCourseSpaceId());
             assertEquals(1L, rows.get(2).getStudentCount());
+            rows.forEach(row -> assertEquals(false, row.getOverlappingMembers()));
+            EduAdminOrganizationScopeResult result = service(session).listAuthorizedRanges(List.of(10L));
+            assertEquals(EduAdminOrganizationScopeStatus.OK, result.status());
+            assertEquals(3, result.rangeCount());
+            assertEquals(5L, result.studentCount());
         }
     }
 
@@ -147,6 +164,108 @@ class AdminOrganizationScopeMapperTest
             assertEquals(1, rows.size());
             assertEquals(103L, rows.get(0).getTeachingClassId());
             assertEquals(1L, rows.get(0).getStudentCount());
+        }
+    }
+
+    @Test
+    void overlappingFutureEndedSegmentsFailClosedAcrossBothBindings() throws Exception
+    {
+        replaceMembers(7001L, AT.minusDays(2), AT.plusDays(1), AT.minusDays(1), AT.plusDays(2));
+        try (SqlSession session = sqlSessionFactory.openSession())
+        {
+            var rows = session.getMapper(AdminOrganizationScopeMapper.class)
+                    .selectAuthorizedClassRanges(List.of(10L), AT);
+            assertEquals(2, rows.size());
+            rows.forEach(row -> {
+                assertEquals(2L, row.getStudentCount());
+                assertEquals(true, row.getOverlappingMembers());
+            });
+            var result = service(session).listAuthorizedRanges(List.of(10L));
+            assertEquals(EduAdminOrganizationScopeStatus.UNAVAILABLE, result.status());
+            assertNull(result.rangeCount());
+            assertNull(result.studentCount());
+            assertTrue(result.ranges().isEmpty());
+            System.out.println("OVERLAP status=" + result.status() + " rangeCount=" + result.rangeCount()
+                    + " studentCount=" + result.studentCount());
+            // The same violation in another organization cannot invalidate authorized clean rows.
+            assertEquals(EduAdminOrganizationScopeStatus.OK,
+                    service(session).listAuthorizedRanges(List.of(20L)).status());
+        }
+    }
+
+    @Test
+    void distinctStudentsStillCountOncePerBinding() throws Exception
+    {
+        replaceMembers(7002L, AT.minusDays(2), AT.plusDays(1), AT.minusDays(1), AT.plusDays(2));
+        try (SqlSession session = sqlSessionFactory.openSession())
+        {
+            var result = service(session).listAuthorizedRanges(List.of(10L));
+            assertEquals(EduAdminOrganizationScopeStatus.OK, result.status());
+            assertEquals(2, result.rangeCount());
+            assertEquals(4L, result.studentCount());
+            result.ranges().forEach(range -> assertEquals(2L, range.studentCount()));
+            System.out.println("NORMAL status=" + result.status() + " rangeCount=" + result.rangeCount()
+                    + " studentCount=" + result.studentCount());
+        }
+    }
+
+    @Test
+    void adjacentSegmentsOfSameStudentDoNotOverlapAtBoundary() throws Exception
+    {
+        replaceMembers(7001L, AT.minusDays(2), AT, AT, AT.plusDays(2));
+        try (SqlSession session = sqlSessionFactory.openSession())
+        {
+            var result = service(session).listAuthorizedRanges(List.of(10L));
+            assertEquals(EduAdminOrganizationScopeStatus.OK, result.status());
+            assertEquals(2, result.rangeCount());
+            assertEquals(2L, result.studentCount());
+        }
+    }
+
+    @Test
+    void genuineEmptyClassRetainsZero() throws Exception
+    {
+        try (Connection connection = DriverManager.getConnection(JDBC_URL, "sa", "");
+                Statement statement = connection.createStatement())
+        {
+            statement.execute("DELETE FROM edu_class_student");
+        }
+        try (SqlSession session = sqlSessionFactory.openSession())
+        {
+            var result = service(session).listAuthorizedRanges(List.of(10L));
+            assertEquals(EduAdminOrganizationScopeStatus.OK, result.status());
+            assertEquals(3, result.rangeCount());
+            assertEquals(0L, result.studentCount());
+        }
+    }
+
+    private void replaceMembers(long secondUser, LocalDateTime firstStart, LocalDateTime firstEnd,
+            LocalDateTime secondStart, LocalDateTime secondEnd) throws Exception
+    {
+        try (Connection connection = DriverManager.getConnection(JDBC_URL, "sa", "");
+                Statement statement = connection.createStatement())
+        {
+            statement.execute("DELETE FROM edu_class_student WHERE teaching_class_id=100");
+            statement.execute("UPDATE edu_teaching_class SET status='DRAFT' WHERE id=101");
+            insertStudent(connection, 100L, 7001L, firstStart, firstEnd);
+            insertStudent(connection, 100L, secondUser, secondStart, secondEnd);
+        }
+    }
+
+    private EduAdminOrganizationScopeServiceImpl service(SqlSession session)
+    {
+        try
+        {
+            Constructor<EduAdminOrganizationScopeServiceImpl> constructor =
+                    EduAdminOrganizationScopeServiceImpl.class.getDeclaredConstructor(
+                            AdminOrganizationScopeMapper.class, Clock.class);
+            constructor.setAccessible(true);
+            return constructor.newInstance(session.getMapper(AdminOrganizationScopeMapper.class),
+                    Clock.fixed(AT.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
+        }
+        catch (ReflectiveOperationException exception)
+        {
+            throw new IllegalStateException(exception);
         }
     }
 
@@ -191,15 +310,16 @@ class AdminOrganizationScopeMapperTest
         }
     }
 
-    private void insertStudent(Connection connection, long classId, LocalDateTime joinedAt,
+    private void insertStudent(Connection connection, long classId, long userId, LocalDateTime joinedAt,
             LocalDateTime leftAt) throws Exception
     {
         try (PreparedStatement statement = connection.prepareStatement(
-                "INSERT INTO edu_class_student(teaching_class_id, joined_at, left_at) VALUES (?,?,?)"))
+                "INSERT INTO edu_class_student(teaching_class_id, user_id, joined_at, left_at) VALUES (?,?,?,?)"))
         {
             statement.setLong(1, classId);
-            statement.setTimestamp(2, Timestamp.valueOf(joinedAt));
-            statement.setTimestamp(3, leftAt == null ? null : Timestamp.valueOf(leftAt));
+            statement.setLong(2, userId);
+            statement.setTimestamp(3, Timestamp.valueOf(joinedAt));
+            statement.setTimestamp(4, leftAt == null ? null : Timestamp.valueOf(leftAt));
             statement.executeUpdate();
         }
     }

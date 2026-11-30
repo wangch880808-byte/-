@@ -113,6 +113,11 @@ public class EduAdminOrganizationScopeServiceImpl implements EduAdminOrganizatio
                     return EduAdminOrganizationScopeResult.unavailable(asOf,
                             "课程范围来源包含空记录");
                 }
+                if (!Boolean.FALSE.equals(row.getOverlappingMembers()))
+                {
+                    return EduAdminOrganizationScopeResult.unavailable(asOf,
+                            "课程范围成员来源异常");
+                }
                 EduAdminOrganizationClassRange range = new EduAdminOrganizationClassRange(
                         row.getOrganizationId(), row.getTeachingClassId(), row.getClassName(),
                         row.getClassCode(), row.getClassStatus(), row.getBindingId(),
