@@ -1,6 +1,6 @@
 # 数据库脚本与维护手册
 
-适用于智慧教育平台第一、二、三组对接版。本文按源码中的 SQL 文件和实际 DDL 整理，覆盖 `sql/` 下的 26 个 SQL 脚本及 `docs/` 下的 1 个索引草案。环境配置见 [项目运行说明](../运行说明.md)，教学模型设计背景见 [数据库设计](../docs/database-design.md)。
+适用于智慧教育平台第一、二、三组对接版。本文按源码中的 SQL 文件和实际 DDL 整理，覆盖 `sql/` 下的 33 个 SQL 脚本及 `docs/` 下的 1 个索引草案。环境配置见 [项目运行说明](../运行说明.md)，教学模型设计背景见 [数据库设计](../docs/database-design.md)。
 
 ## 1. 先确定要执行哪个脚本
 
@@ -17,6 +17,7 @@
 | 已在用的第三组库，补公共教学资源库、题库文件夹归档、题目资源库或学生笔记 | [upgrade-public-resource-library.sql](upgrade-public-resource-library.sql) → [upgrade-question-folder-archive.sql](upgrade-question-folder-archive.sql) → [upgrade-question-library.sql](upgrade-question-library.sql) → [upgrade-student-note.sql](upgrade-student-note.sql) | 四个脚本均可重复执行。公共资源库首次新增 5 张表；题库文件夹归档依赖 `edu_question_folder`；题目资源库新增共享表与引入来源字段；学生笔记表首次新增 1 张表。 |
 | 已在用的第三组库，增加课程思政素材与环节思政融入点 | [upgrade-ideology-library.sql](upgrade-ideology-library.sql) → [upgrade-stage-ideology.sql](upgrade-stage-ideology.sql) | 两个脚本均可重复执行。前者为公共资源分类补 `kind='IDEOLOGY'` 的 6 个主题和 8 条预置素材，不新建表；后者首次新增 `edu_stage_ideology` 1 张表。 |
 | 单独维护身份视图或补齐教学菜单 | [group12-system-directory.sql](group12-system-directory.sql) 或 [group12-menu-permissions.sql](group12-menu-permissions.sql) | 身份视图依赖 `sys_dept.dept_type`，旧库先执行组织类型升级。菜单脚本只补缺失项。 |
+| 已在用的库，补教学总览、班级公告与通知菜单 | [group1-overview-menu-permissions.sql](group1-overview-menu-permissions.sql) 与 [group1-announcement-menu-permissions.sql](group1-announcement-menu-permissions.sql) | 前置 `group12-menu-permissions.sql`，两者均可重复执行，不建表、不写业务数据。前者补教师/学生学习总览和管理员教学指标、待办入口；后者补班级公告、学生通知及公告写操作权限。 |
 | 为现有若依工程从零接入教学表 | [mysql-v3-m0-core-schema.sql](mysql-v3-m0-core-schema.sql) → [mysql-v3-m0-teaching-schema.sql](mysql-v3-m0-teaching-schema.sql) → 适用的两个升级脚本 | 目标库已具备兼容的若依系统表，且尚无这些教学表。核对用户、组织、角色映射，不导入演示种子。 |
 | 评估学生通知查询索引 | [6-02-notice-index-draft.sql](../docs/6-02-notice-index-draft.sql) | 待审核。只在隔离环境评估，评审通过后另行发布正式迁移。 |
 
@@ -45,9 +46,9 @@ SOURCE sql/import-2026-11-20-data.sql;
 
 ### install-fresh.sql
 
-全量安装入口，当前脚本创建 **93 张表和 4 个身份视图**（18 张 `sys_*`、2 张 `gen_*`、11 张 `QRTZ_*`、62 张 `edu_*`）。按文件中的顺序依次执行若依系统表、Quartz 表、教学核心表、教学扩展表、教学演示种子、若依演示账号、身份视图、教学菜单权限。随后把演示学期设为当前学期，并补齐课程正文、逻辑删除、附件结构、资料/题库文件夹、资源进度、讨论、题目共享、公共教学资源库、学生笔记和环节思政融入点结构。
+全量安装入口，当前脚本创建 **96 张表和 4 个身份视图**（18 张 `sys_*`、2 张 `gen_*`、11 张 `QRTZ_*`、65 张 `edu_*`）。按文件中的顺序依次执行若依系统表、Quartz 表、教学核心表、教学扩展表、教学演示种子、若依演示账号、身份视图、教学菜单权限。随后把演示学期设为当前学期，并补齐课程正文、逻辑删除、附件结构、资料/题库文件夹、资源进度、讨论、题目共享、公共教学资源库、学生笔记、环节思政融入点、课程目录草稿与大纲完成进度结构。
 
-教学表在 44 张 M0 基线之外，还包含章节附件、课程教师、资料文件夹、题库文件夹、资源进度、讨论、题目共享、公共资源库 5 张表、学生笔记以及环节思政融入点等扩展表。公共教学资源库的默认分类会在建表后自动写入，其中包含 6 个课程思政主题和 8 条预置素材。
+教学表在 44 张 M0 基线之外，还包含章节附件、课程教师、资料文件夹、题库文件夹、资源进度、讨论、题目共享、公共资源库 5 张表、学生笔记、环节思政融入点、课程目录草稿（`edu_course_unit_draft`、`edu_knowledge_point_draft`）以及大纲完成进度（`edu_outline_progress`）等扩展表。公共教学资源库的默认分类会在建表后自动写入，其中包含 6 个课程思政主题和 8 条预置素材。
 
 其中 `-- SOURCE ...` 是分段注释，各段 SQL 已嵌入这个文件。完整运行后，若依表、教学基线及扩展表、视图和基础演示数据已齐备。真实业务库沿用升级脚本，数据交接文件独立导入。
 
@@ -231,6 +232,15 @@ Quartz JDBC 持久化表快照。它重建以下 11 张 `QRTZ_*` 表，负责调
 
 [upgrade-outline-attachment-fk.sql](upgrade-outline-attachment-fk.sql) 删除 `edu_outline_attachment` 指向 `edu_course_unit`、`edu_knowledge_point` 的两条组合外键。目录编辑采用草稿表，新建章节/知识点在正式表尚未落库时上传附件会因外键校验失败；草稿表与正式表沿用同一 ID，附件按 ID 归属，无需外键。删除节点的附件由目录发布流程显式清理。全新环境请直接使用 `install-fresh.sql`，其中附件表已不含这两条外键。
 
+### 教学总览与公告菜单权限
+
+第一组新增的两个菜单脚本需在 `group12-menu-permissions.sql` 之后执行，均可重复执行，不新建表，只补 `sys_menu` / `sys_role_menu` 中缺失的入口与权限：
+
+- `group1-overview-menu-permissions.sql`：补「教学总览」（教师）、「学习总览」（学生）、「教学指标」与「管理员待办」（管理员）菜单，以及 `education:overview:teacher`、`education:overview:student`、`education:overview:admin` 权限。
+- `group1-announcement-menu-permissions.sql`：补「班级公告」（教师、学生）、「通知」（学生）菜单，以及 `education:announcement:add/edit/publish/archive`、`education:notice:read` 操作权限。
+
+两个脚本按 `role_key`（`teacher`、`student`、`admin`）授权，执行后需重新登录或刷新路由，菜单才会出现。全新环境由 `install-fresh.sql` 的教学菜单权限初始化覆盖。
+
 ### 第三组课程建设与课前学习
 
 空库只需导入 `install-fresh.sql`（已包含公共教学资源库和学生笔记表）。升级已有项目库时，先确认第一、二组数据库已升级，然后按顺序导入以下脚本。
@@ -308,6 +318,14 @@ Quartz JDBC 持久化表快照。它重建以下 11 张 `QRTZ_*` 表，负责调
 ### demo-v3-m0-ruoyi-login-seed.sql
 
 要求若依基础数据和上一份教学种子都已导入。它写入 `sys_dept`、`sys_role`、`sys_user` 和 `sys_user_role`，创建演示学校、教师和学生角色、1 个演示教师和 4 个演示学生，并调整演示环境内置管理员的密码和部门。固定 ID 用于连接上一份脚本里的任课与在班记录。只用于独立演示库，执行前检查内置管理员、演示 ID 和角色是否符合脚本前置条件。
+
+### demo-course-outline-seed.sql
+
+在已导入上一份演示种子的库上追加演示课程（课程空间 ID `910000000002`）的目录与学习内容：第一至第四章（微积分），每章包含小节、正文与知识点。脚本直接向 `edu_course_unit` 等表写入固定课程空间的数据，不做存在性判断，重复执行会产生重复章节；只用于本地联调演示库，执行前确认该课程空间尚无正式目录。
+
+### demo-course-outline-chapters.sql
+
+为演示课程「智慧教育导论」（课程空间 ID `910000000001`）补充章节、正文与知识点：第一章新增第 2、3 节，并追加第二至第六章。脚本使用固定 ID 和 `ON DUPLICATE KEY UPDATE`，可重复执行；只用于本地联调演示库。
 
 ### docs/6-02-notice-index-draft.sql
 

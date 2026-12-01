@@ -37,6 +37,8 @@
 | 题目资源库引入 | `POST /questions/library/import` | 请求体为 `{bindingId, folderId, shareIds}`；在当前课程生成题目副本并写入 `origin_share_id`，同一共享记录在同一课程只引入一次 |
 | 题库文件夹 | `POST/PATCH/DELETE /folders`、`/folders/{folderId}` | `kind=QUESTION` 时操作题库文件夹；删除只解除文件夹归属，不删除题目 |
 | 题库文件夹归档 | `POST /folders/{folderId}/archive` | 请求体 `{bindingId, kind:"QUESTION", archived}`；仅题库文件夹支持 |
+| 题库导入模板 | `GET /questions/template` | 参数 `bindingId`；返回 xlsx 模板，首行为表头，另含「填写说明」工作表 |
+| 题库导入行校验 | `POST /questions/import/validate` | 参数 `bindingId`，请求体为单行预览字段；返回规范化后的题目及 `valid`、`errors`，不落库，供预览表格就地修改后重新校验 |
 | 资料文件夹发布 | `POST /folders/{folderId}/release`、`/revoke` | 文件夹整体上架或下架，内部按来源独立生效 |
 | 文件夹打包下载 | `GET /folders/{folderId}/download` | 以 ZIP 返回文件夹内文件型资料 |
 | 批量移动 | `POST /folders/move` | 请求体 `{bindingId, kind, folderId, ids}`；`folderId` 为空表示移到根目录 |
@@ -54,11 +56,11 @@
 | 环节思政保存 | `PUT /ideology/stage-points` | 请求体 `{bindingId, stageKind, stageId, points:[{categoryId, note}]}`；教师整体覆盖该环节的融入点，`stageKind` 取 `RESOURCE/QUIZ/DISCUSSION`，保存操作写入操作日志 |
 | 课堂完成度 | `GET /analytics/class-completion` | 参数 `bindingId`；返回在班学生数与每个可统计环节的完成学生 ID，前端按堂课求交集统计“全员完成”人数 |
 
-题目创建接口 `POST /questions` 支持可选的 `folderId`；题库列表返回 `folderId`、`shareId`、`shareStatus`，供前端区分根目录、文件夹内与已共享题目。
+题目创建接口 `POST /questions` 支持可选的 `folderId`，题目名称留空时自动取题干前 30 字；题库列表返回 `folderId`、`shareId`、`shareStatus`，并附带 `usageCount`（被预习/作业任务引用的数量）、`answerCount`、`correctCount` 与 `accuracy`（客观题正确率），供前端区分根目录、文件夹内与已共享题目并展示统计。
 
 ### 2.2 操作审计
 
-第三组 `Group3Controller` 的教师端管理类写接口已标注若依 `@Log(title, businessType)`，由日志切面写入 `sys_oper_log`，记录操作人、时间、模块标题、业务类型与执行结果；管理员可在「系统监控 → 操作日志」按操作人、时间与模块筛选查看。覆盖范围包括：课程资料的上传、外链、新版本、转码重试、导入、发布、撤回、编辑、归档与讲解信息；题库的分享/撤回、导入、题目新建/版本与状态更新、组卷；备课方案、时间轴环节的更新/归档/恢复、预习任务发布与删除；课程章节与知识点；讨论、讨论操作与讨论文件夹；资料文件夹的新建/修改/删除/归档/上下架/批量移动；公共资源库的上传、外链与加入课程；环节思政融入点的保存。查询接口，以及学生观看、笔记、预习提交、导入预览、讨论回复和公共资源收藏不记录日志。
+第三组 `Group3Controller` 的教师端管理类写接口已标注若依 `@Log(title, businessType)`，由日志切面写入 `sys_oper_log`，记录操作人、时间、模块标题、业务类型与执行结果；管理员可在「系统监控 → 操作日志」按操作人、时间与模块筛选查看。覆盖范围包括：课程资料的上传、外链、新版本、转码重试、导入、发布、撤回、编辑、归档与讲解信息；题库的分享/撤回、导入、题目新建/版本与状态更新、组卷；备课方案、时间轴环节的更新/归档/恢复、预习任务发布与删除；课程章节与知识点；讨论、讨论操作与讨论文件夹；资料文件夹的新建/修改/删除/归档/上下架/批量移动；公共资源库的上传、外链与加入课程；环节思政融入点的保存。查询接口，以及学生观看、笔记、预习提交、导入预览、导入行校验、讨论回复和公共资源收藏不记录日志。
 
 ## 3. 关键数据约定
 
@@ -72,6 +74,7 @@
 - 章节与知识点正文：`edu_course_unit.content_text`、`edu_knowledge_point.content_text` 由第二组大纲服务统一保存，单条上限 4000 字；教师端详情接口按章节聚合子节、知识点、未归档资料、题目与学习进度。
 - 题目资源库：`edu_question_share` 以题目版本（`question_version_id`）为单位保存共享快照，`status` 为 `PUBLISHED/WITHDRAWN`，同一版本最多一条共享记录；引入时在当前课程生成题目副本，`edu_question.origin_share_id` 指向来源共享记录，不复制原课程的知识点关联。
 - 题库文件夹：`edu_question_folder.archived_at` 标记归档，NULL 表示未归档；归档文件夹及其题目不进入根目录的常规展示。
+- 题库统计：`GET /questions` 的 `usageCount` 为引用该题的预习/作业任务数；`answerCount`、`correctCount` 只统计当前课程空间内最新有效提交的客观题（单选、多选、判断）作答，`accuracy` 为答对占比四舍五入的百分数，无人作答或仅简答题作答时为 NULL；简答题不参与正确率。
 - 学生笔记：`edu_student_note` 按 `(binding_id, user_id)` 唯一，读写均取当前登录用户，只能访问本人笔记。
 - 公共资源库：`edu_public_resource_category/resource/version/page/favorite` 五张表独立于课程资源；加入课程时复制为当前课程的 `edu_resource`、版本、预览页与班级发布记录，之后与原公共资源互不影响。
 - 课程思政素材库：公共资源分类 `kind='IDEOLOGY'` 预置 6 个主题与 8 条种子素材；教学资源库列表与收藏/我的上传固定排除 `IDEOLOGY`，思政素材通过 `categoryKind=IDEOLOGY` 单独读取，允许教师直接上传、暂不审核。
