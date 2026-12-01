@@ -120,6 +120,45 @@ public class Group3TransferService
         }
     }
 
+    public byte[] exportQuestionTemplate(Long bindingId)
+    {
+        accessService.requireTeacherBinding(bindingId);
+        try (Workbook workbook = new XSSFWorkbook();
+                ByteArrayOutputStream out = new ByteArrayOutputStream())
+        {
+            Sheet sheet = workbook.createSheet("题库模板");
+            Row header = sheet.createRow(0);
+            for (int index = 0; index < QUESTION_HEADERS.length; index++)
+            {
+                header.createCell(index).setCellValue(QUESTION_HEADERS[index]);
+                sheet.setColumnWidth(index, (index == 3 || index == 4 ? 48 : 18) * 256);
+            }
+            Sheet help = workbook.createSheet("填写说明");
+            String[] lines = {
+                "从第二行开始填写，一行一题；第一行表头请勿修改。",
+                "题型支持：单选题、多选题、判断题、简答题（也兼容 SINGLE/MULTIPLE/TRUE_FALSE/SHORT_TEXT）。",
+                "题目名称可留空，导入时自动取题干前 30 字。",
+                "选项每行一个，可直接写选项内容，也可写 A. 内容。",
+                "单选题答案填 A 或 1；多选题答案填 A,C 或 1,3。",
+                "判断题答案填 正确 或 错误（兼容 true/false、√/×、对/错）。",
+                "知识点需与课程目录中已有知识点名称一致，多个用顿号或逗号分隔。",
+                "难度填 简单/中等/困难，可留空（默认中等）。",
+                "解析、评分标准、标签、分值均可留空（分值默认 10）。"
+            };
+            for (int index = 0; index < lines.length; index++)
+            {
+                help.createRow(index).createCell(0).setCellValue(lines[index]);
+            }
+            help.setColumnWidth(0, 110 * 256);
+            workbook.write(out);
+            return out.toByteArray();
+        }
+        catch (IOException error)
+        {
+            throw new ServiceException("题库模板生成失败：" + error.getMessage(), HttpStatus.ERROR);
+        }
+    }
+
     public List<Map<String, Object>> previewQuestionImport(Long bindingId, MultipartFile file)
     {
         Map<String, Object> binding = accessService.requireTeacherBinding(bindingId);
@@ -162,6 +201,33 @@ public class Group3TransferService
             throw new ServiceException("表格读取失败：" + error.getMessage(), HttpStatus.BAD_REQUEST);
         }
         return result;
+    }
+
+    public Map<String, Object> validateQuestionImportRow(Long bindingId, Map<String, Object> row)
+    {
+        Map<String, Object> binding = accessService.requireTeacherBinding(bindingId);
+        Long courseSpaceId = Group3AccessService.asLong(binding.get("courseSpaceId"));
+        Map<String, Long> pointIds = knowledgePointIds(courseSpaceId);
+        String stem = text(row.get("stem"));
+        String title = text(row.get("title"));
+        if (title.isBlank() && stem.isBlank())
+        {
+            throw new ServiceException("题干不能为空", HttpStatus.BAD_REQUEST);
+        }
+        List<String> options = stringList(row.get("options"));
+        return buildQuestionItem(
+                stem,
+                title,
+                text(row.get("questionKind")),
+                text(row.get("maxScore")),
+                String.join("\n", options),
+                text(row.get("answerText")),
+                text(row.get("explanation")),
+                text(row.get("scoringRubric")),
+                text(row.get("knowledgePoints")),
+                text(row.get("difficulty")),
+                text(row.get("tags")),
+                pointIds);
     }
 
     public Map<String, Object> importQuestions(Long bindingId, List<Map<String, Object>> rows)
@@ -343,28 +409,50 @@ public class Group3TransferService
             Map<String, Integer> columns,
             Map<String, Long> pointIds)
     {
-        String title = cell(row, formatter, columns, "题目名称", "题目");
         String stem = cell(row, formatter, columns, "题干");
+        String title = cell(row, formatter, columns, "题目名称", "题目");
         if (title.isBlank() && stem.isBlank())
         {
             return null;
         }
-        String rawKind = cell(row, formatter, columns, "题型");
+        return buildQuestionItem(
+                stem,
+                title,
+                cell(row, formatter, columns, "题型"),
+                cell(row, formatter, columns, "满分", "分值"),
+                cell(row, formatter, columns, "选项"),
+                cell(row, formatter, columns, "正确答案", "答案"),
+                cell(row, formatter, columns, "解析"),
+                cell(row, formatter, columns, "评分标准"),
+                cell(row, formatter, columns, "知识点"),
+                cell(row, formatter, columns, "难度"),
+                cell(row, formatter, columns, "标签"),
+                pointIds);
+    }
+
+    private Map<String, Object> buildQuestionItem(
+            String stem,
+            String title,
+            String rawKind,
+            String maxScoreText,
+            String rawOptions,
+            String answerText,
+            String explanation,
+            String rubric,
+            String pointText,
+            String rawDifficulty,
+            String tags,
+            Map<String, Long> pointIds)
+    {
+        if (title == null || title.isBlank())
+        {
+            title = stem.length() > 30 ? stem.substring(0, 30) : stem;
+        }
         String kind = parseKind(rawKind);
-        String maxScoreText = cell(row, formatter, columns, "满分", "分值");
-        List<String> options = parseOptionCell(cell(row, formatter, columns, "选项"));
-        String answerText = cell(row, formatter, columns, "正确答案", "答案");
-        String explanation = cell(row, formatter, columns, "解析");
-        String rubric = cell(row, formatter, columns, "评分标准");
-        String pointText = cell(row, formatter, columns, "知识点");
-        String difficulty = parseDifficulty(cell(row, formatter, columns, "难度"));
-        String tags = cell(row, formatter, columns, "标签");
+        List<String> options = parseOptionCell(rawOptions);
+        String difficulty = parseDifficulty(rawDifficulty);
 
         List<String> errors = new ArrayList<>();
-        if (title.isBlank())
-        {
-            errors.add("题目名称不能为空");
-        }
         if (stem.isBlank())
         {
             errors.add("题干不能为空");
@@ -452,7 +540,7 @@ public class Group3TransferService
         if ("SINGLE".equals(kind))
         {
             int index = tokenToIndex(value, options);
-            if (index < 0)
+            if (index < 0 || index >= options.size())
             {
                 errors.add("单选题答案无法匹配选项：" + value);
                 return null;
@@ -471,7 +559,7 @@ public class Group3TransferService
                     continue;
                 }
                 int index = tokenToIndex(token, options);
-                if (index < 0)
+                if (index < 0 || index >= options.size())
                 {
                     errors.add("多选题答案无法匹配选项：" + token);
                     return null;

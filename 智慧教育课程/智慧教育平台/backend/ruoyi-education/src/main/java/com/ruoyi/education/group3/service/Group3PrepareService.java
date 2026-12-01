@@ -5,6 +5,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -53,10 +54,31 @@ public class Group3PrepareService implements PreviewTaskProvider
         Map<String, Object> binding = accessService.requireTeacherBinding(bindingId);
         Long courseSpaceId = Group3AccessService.asLong(binding.get("courseSpaceId"));
         List<Map<String, Object>> questions = mapper.selectQuestions(bindingId, courseSpaceId);
+        Map<Long, Map<String, Object>> statsByQuestion = new HashMap<>();
+        for (Map<String, Object> row : mapper.selectQuestionAnswerStats(courseSpaceId))
+        {
+            Long questionId = Group3AccessService.asLong(row.get("questionId"));
+            if (questionId != null)
+            {
+                statsByQuestion.put(questionId, row);
+            }
+        }
         questions.forEach(question -> {
             parseJsonField(question, "optionsJson", "options");
             parseJsonField(question, "answerJson", "answer");
             question.put("answerVisible", true);
+            Long questionId = Group3AccessService.asLong(question.get("questionId"));
+            Map<String, Object> stats = questionId == null ? null : statsByQuestion.get(questionId);
+            long answerCount = stats == null || stats.get("answerCount") == null
+                    ? 0 : ((Number) stats.get("answerCount")).longValue();
+            long correctCount = stats == null || stats.get("correctCount") == null
+                    ? 0 : ((Number) stats.get("correctCount")).longValue();
+            question.put("answerCount", answerCount);
+            question.put("correctCount", correctCount);
+            question.put("accuracy", answerCount > 0
+                    ? Math.round(correctCount * 100.0 / answerCount) : null);
+            Object usage = question.get("usageCount");
+            question.put("usageCount", usage instanceof Number number ? number.intValue() : 0);
         });
         return questions;
     }

@@ -823,6 +823,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                DATE_FORMAT(qv.created_at, '%Y-%m-%dT%H:%i:%s.000Z') AS createdAt,
                s.id AS shareId,
                s.status AS shareStatus,
+               (SELECT COUNT(DISTINCT i.assignment_id)
+                  FROM edu_assignment_item i
+                 WHERE i.question_id = q.id) AS usageCount,
                (SELECT GROUP_CONCAT(kp.name ORDER BY kp.name SEPARATOR '、')
                   FROM edu_question_knowledge_point qkp
                   JOIN edu_knowledge_point kp ON kp.id = qkp.knowledge_point_id
@@ -838,6 +841,42 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         WHERE q.course_space_id = #{courseSpaceId}
           AND q.status &lt;&gt; 'ARCHIVED'
         ORDER BY q.created_at DESC, q.id DESC
+    </select>
+
+    <select id="selectQuestionAnswerStats" resultType="java.util.LinkedHashMap">
+        SELECT qv.question_id AS questionId,
+               COUNT(*) AS answerCount,
+               SUM(CASE
+                     WHEN qv.question_kind = 'SINGLE'
+                          AND COALESCE(JSON_EXTRACT(sa.answer_json, '$.choiceIndex'),
+                                       JSON_EXTRACT(sa.answer_json, '$.choice_index'))
+                              = COALESCE(JSON_EXTRACT(qv.answer_json, '$.choiceIndex'),
+                                         JSON_EXTRACT(qv.answer_json, '$.choice_index'),
+                                         JSON_EXTRACT(qv.answer_json, '$.correct_index')) THEN 1
+                     WHEN qv.question_kind = 'TRUE_FALSE'
+                          AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(sa.answer_json, '$.correctBoolean')),
+                                       JSON_UNQUOTE(JSON_EXTRACT(sa.answer_json, '$.correct_boolean')))
+                              = COALESCE(JSON_UNQUOTE(JSON_EXTRACT(qv.answer_json, '$.correctBoolean')),
+                                         JSON_UNQUOTE(JSON_EXTRACT(qv.answer_json, '$.correct_boolean'))) THEN 1
+                     WHEN qv.question_kind = 'MULTIPLE'
+                          AND JSON_LENGTH(COALESCE(sa.answer_json->'$.choiceIndices', sa.answer_json->'$.choice_indices'))
+                              = JSON_LENGTH(COALESCE(qv.answer_json->'$.choiceIndices', qv.answer_json->'$.choice_indices'))
+                          AND JSON_CONTAINS(COALESCE(qv.answer_json->'$.choiceIndices', qv.answer_json->'$.choice_indices'),
+                                            COALESCE(sa.answer_json->'$.choiceIndices', sa.answer_json->'$.choice_indices'))
+                          AND JSON_CONTAINS(COALESCE(sa.answer_json->'$.choiceIndices', sa.answer_json->'$.choice_indices'),
+                                            COALESCE(qv.answer_json->'$.choiceIndices', qv.answer_json->'$.choice_indices')) THEN 1
+                     ELSE 0
+                   END) AS correctCount
+        FROM edu_submission_answer sa
+        JOIN edu_submission_version sv
+          ON sv.id = sa.submission_version_id
+         AND sv.superseded_at IS NULL
+        JOIN edu_assignment_item i ON i.id = sa.assignment_item_id
+        JOIN edu_question_version qv ON qv.id = i.question_version_id
+        WHERE i.course_space_id = #{courseSpaceId}
+          AND sa.answer_json IS NOT NULL
+          AND qv.question_kind IN ('SINGLE', 'MULTIPLE', 'TRUE_FALSE')
+        GROUP BY qv.question_id
     </select>
 
     <select id="selectQuestionForShare" resultType="java.util.LinkedHashMap">

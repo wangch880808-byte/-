@@ -391,6 +391,16 @@ export function exportQuestionsExcel(bindingId) {
   })
 }
 
+/** 下载题库导入空白模板（返回 Blob） */
+export function downloadQuestionTemplate(bindingId) {
+  return request({
+    url: '/education/group3/questions/template',
+    method: 'get',
+    params: { bindingId },
+    responseType: 'blob'
+  })
+}
+
 /** 上传 Excel 并解析预览（multipart：file） */
 export function previewQuestionImport(bindingId, data) {
   return request({
@@ -398,6 +408,16 @@ export function previewQuestionImport(bindingId, data) {
     method: 'post',
     params: { bindingId },
     data
+  })
+}
+
+/** 就地修改后重新校验单行（body：预览行字段） */
+export function validateQuestionImportRow(bindingId, row) {
+  return request({
+    url: '/education/group3/questions/import/validate',
+    method: 'post',
+    params: { bindingId },
+    data: row
   })
 }
 

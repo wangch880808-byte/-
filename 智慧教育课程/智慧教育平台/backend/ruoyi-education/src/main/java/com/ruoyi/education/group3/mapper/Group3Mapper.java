@@ -155,6 +155,8 @@ public interface Group3Mapper
             @Param("bindingId") Long bindingId,
             @Param("courseSpaceId") Long courseSpaceId);
 
+    List<Map<String, Object>> selectQuestionAnswerStats(@Param("courseSpaceId") Long courseSpaceId);
+
     Map<String, Object> selectQuestionForShare(
             @Param("courseSpaceId") Long courseSpaceId,
             @Param("questionId") Long questionId);

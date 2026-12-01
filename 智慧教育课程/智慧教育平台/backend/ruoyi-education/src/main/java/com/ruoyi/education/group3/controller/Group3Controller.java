@@ -474,12 +474,34 @@ public class Group3Controller
                 .body(new ByteArrayResource(content));
     }
 
+    @GetMapping("/questions/template")
+    public ResponseEntity<Resource> exportQuestionTemplate(@RequestParam Long bindingId)
+    {
+        byte[] content = transferService.exportQuestionTemplate(bindingId);
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename("题库导入模板.xlsx", StandardCharsets.UTF_8)
+                                .build().toString())
+                .body(new ByteArrayResource(content));
+    }
+
     @PostMapping("/questions/import/preview")
     public R<List<Map<String, Object>>> previewQuestionImport(
             @RequestParam Long bindingId,
             @RequestParam("file") MultipartFile file)
     {
         return R.ok(transferService.previewQuestionImport(bindingId, file));
+    }
+
+    @PostMapping("/questions/import/validate")
+    public R<Map<String, Object>> validateQuestionImportRow(
+            @RequestParam Long bindingId,
+            @RequestBody Map<String, Object> row)
+    {
+        return R.ok(transferService.validateQuestionImportRow(bindingId, row));
     }
 
     @Log(title = "题库导入", businessType = BusinessType.IMPORT)

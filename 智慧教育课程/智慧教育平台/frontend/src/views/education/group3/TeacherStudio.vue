@@ -173,15 +173,8 @@
         <!-- ============ 题库 ============ -->
         <el-tab-pane label="题库" name="questions">
           <div class="toolbar">
-            <el-dropdown trigger="click" :disabled="questionReadonly" @command="handleQuestionCreateCommand">
-              <el-button type="primary" :disabled="questionReadonly">+ 创建题目</el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="manual">手动创建</el-dropdown-item>
-                  <el-dropdown-item command="library">题目资源库</el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+            <el-button type="primary" :disabled="questionReadonly" @click="openCreateQuestion">+ 新建题目</el-button>
+            <el-button :disabled="questionReadonly" @click="openQuestionLibrary">题目资源库</el-button>
             <el-dropdown trigger="click" :disabled="questionReadonly" @command="handleQuestionImportCommand">
               <el-button :disabled="questionReadonly">批量导入</el-button>
               <template #dropdown>
@@ -201,14 +194,20 @@
             >
               批量发布到资源库{{ questionSelection.length ? `（${questionSelection.length}）` : '' }}
             </el-button>
+            <el-button
+              :disabled="questionReadonly || questionSelection.length === 0"
+              type="danger"
+              plain
+              @click="batchArchiveSelectedQuestions"
+            >
+              批量归档{{ questionSelection.length ? `（${questionSelection.length}）` : '' }}
+            </el-button>
             <el-button :disabled="questionReadonly" type="success" plain @click="openCompose">智能组卷</el-button>
             <el-checkbox v-model="showQuestionDetail">显示题目详情</el-checkbox>
             <el-button :disabled="!current?.canExport" @click="exportQuestions">导出全部</el-button>
             <el-tag v-if="questionReadonly" type="warning" size="small">
               正在查看其他教学班题库，仅可查看；新增/编辑请切回当前课程
             </el-tag>
-            <div class="spacer"></div>
-            <el-input v-model="questionSearch" placeholder="搜索" clearable style="width: 220px" />
           </div>
 
           <div class="toolbar">
@@ -234,6 +233,7 @@
             <el-select v-model="questionPoint" placeholder="请选择" clearable style="width: 200px">
               <el-option v-for="item in knowledgePoints" :key="pointId(item)" :label="item.name" :value="item.name" />
             </el-select>
+            <el-input v-model="questionSearch" placeholder="搜索" clearable style="width: 220px" />
           </div>
 
           <div class="breadcrumb">
@@ -306,10 +306,28 @@
               </template>
             </el-table-column>
             <el-table-column label="使用量" width="90" align="center">
-              <template #default>-</template>
+              <template #default="{ row }">
+                <el-tooltip
+                  v-if="row.rowType === 'question'"
+                  :content="`被 ${row.question.usageCount || 0} 个预习/作业任务引用`"
+                >
+                  <span>{{ row.question.usageCount || 0 }}</span>
+                </el-tooltip>
+                <span v-else>-</span>
+              </template>
             </el-table-column>
-            <el-table-column label="正确率" width="90" align="center">
-              <template #default>-</template>
+            <el-table-column label="正确率" width="100" align="center">
+              <template #default="{ row }">
+                <el-tooltip
+                  v-if="row.rowType === 'question' && row.question.accuracy != null"
+                  :content="`客观题作答 ${row.question.answerCount} 人次，答对 ${row.question.correctCount} 人次`"
+                >
+                  <el-tag size="small" :type="row.question.accuracy >= 60 ? 'success' : 'danger'" effect="plain">
+                    {{ row.question.accuracy }}%
+                  </el-tag>
+                </el-tooltip>
+                <span v-else>-</span>
+              </template>
             </el-table-column>
             <el-table-column label="创建者" width="110">
               <template #default="{ row }">{{ row.rowType === 'question' ? (row.question.creatorName || '-') : '-' }}</template>
@@ -319,7 +337,7 @@
                 {{ formatTime(row.rowType === 'question' ? row.question.createdAt : row.folder.createdAt) }}
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="340" fixed="right">
+            <el-table-column label="操作" width="380" fixed="right">
               <template #default="{ row }">
                 <template v-if="row.rowType === 'folder'">
                   <el-button
@@ -342,6 +360,9 @@
                 <template v-if="row.rowType === 'question'">
                   <el-button link type="primary" :disabled="questionReadonly" @click.stop="openQuestionVersion(row.question)">
                     新版本
+                  </el-button>
+                  <el-button link type="primary" :disabled="questionReadonly" @click.stop="copyQuestionAsNew(row.question)">
+                    复用
                   </el-button>
                   <el-button
                     v-if="row.question.status !== 'ARCHIVED'"
@@ -574,10 +595,11 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="questionImportOpen" title="题库模板导入" width="980px" top="7vh" append-to-body>
-      <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px">
+    <el-dialog v-model="questionImportOpen" title="题库模板导入" width="min(1240px, 96vw)" top="6vh" append-to-body>
+      <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px">
+        <el-button @click="downloadImportTemplate">下载导入模板</el-button>
         <el-button type="primary" @click="triggerQuestionImportFile">选择 Excel 文件</el-button>
-        <span class="cell-meta">{{ questionImportFileName || '请选择按“导出全部”生成的 .xlsx 文件' }}</span>
+        <span class="cell-meta">{{ questionImportFileName || '支持 .xlsx / .xls，表头需包含「题干」「题型」等列' }}</span>
         <input
           ref="questionImportInputRef"
           type="file"
@@ -591,22 +613,103 @@
           <span v-if="questionImportInvalidCount">，{{ questionImportInvalidCount }} 题需修正</span>
         </span>
       </div>
+      <p class="cell-meta" style="margin: 0 0 10px">
+        题目名称可留空（自动取题干前 30 字）；选择题答案填 A / A,C 或 1 / 1,3；判断题填 正确/错误；知识点名称需与课程目录一致。解析有误时可直接在下方表格中修改，失焦后自动重新校验。
+      </p>
       <el-table
         v-loading="questionImportLoading"
         :data="questionImportRows"
         border
-        max-height="460"
+        max-height="440"
         empty-text="请选择要导入的 Excel 文件"
       >
-        <el-table-column prop="rowNo" label="行号" width="70" align="center" />
-        <el-table-column prop="title" label="题目名称" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="questionKindLabel" label="题型" width="90" />
-        <el-table-column label="难度" width="80" align="center">
-          <template #default="{ row }">{{ difficultyLabel(row.difficulty) }}</template>
+        <el-table-column prop="rowNo" label="行号" width="60" align="center" fixed="left" />
+        <el-table-column label="题型" width="110">
+          <template #default="{ row }">
+            <el-select v-model="row.questionKind" size="small" @change="revalidateQuestionImportRow(row)">
+              <el-option
+                v-for="item in questionKindOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </template>
         </el-table-column>
-        <el-table-column prop="maxScore" label="满分" width="80" align="center" />
-        <el-table-column prop="stem" label="题干" min-width="240" show-overflow-tooltip />
-        <el-table-column label="状态" width="90" align="center">
+        <el-table-column label="题干" min-width="210">
+          <template #default="{ row }">
+            <el-input
+              v-model="row.stem"
+              type="textarea"
+              :rows="2"
+              size="small"
+              @change="revalidateQuestionImportRow(row)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="选项（每行一个）" min-width="170">
+          <template #default="{ row }">
+            <el-input
+              v-model="row.optionsText"
+              type="textarea"
+              :rows="2"
+              size="small"
+              :disabled="row.questionKind === 'TRUE_FALSE' || row.questionKind === 'SHORT_TEXT'"
+              @change="syncImportOptions(row)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="答案" width="110">
+          <template #default="{ row }">
+            <el-input v-model="row.answerText" size="small" @change="revalidateQuestionImportRow(row)" />
+          </template>
+        </el-table-column>
+        <el-table-column label="分值" width="96">
+          <template #default="{ row }">
+            <el-input-number
+              v-model="row.maxScore"
+              :min="0"
+              :step="0.5"
+              size="small"
+              controls-position="right"
+              style="width: 80px"
+              @change="revalidateQuestionImportRow(row)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="难度" width="100">
+          <template #default="{ row }">
+            <el-select v-model="row.difficulty" size="small" @change="revalidateQuestionImportRow(row)">
+              <el-option
+                v-for="item in difficultyOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="知识点" min-width="160">
+          <template #default="{ row }">
+            <el-select
+              v-model="row.pointNames"
+              multiple
+              collapse-tags
+              size="small"
+              placeholder="选择知识点"
+              style="width: 100%"
+              @change="syncImportPoints(row)"
+            >
+              <el-option v-for="item in knowledgePoints" :key="pointId(item)" :label="item.name" :value="item.name" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="标签" width="100">
+          <template #default="{ row }">
+            <el-input v-model="row.tags" size="small" @change="revalidateQuestionImportRow(row)" />
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="86" align="center">
           <template #default="{ row }">
             <el-tag :type="row.valid ? 'success' : 'danger'" size="small">
               {{ row.valid ? '可导入' : '需修正' }}
@@ -744,60 +847,128 @@
       top="6vh"
       append-to-body
     >
-      <el-form label-width="110px">
-        <el-form-item v-if="!questionEdit" label="题目名称">
-          <el-input v-model="questionForm.title" maxlength="200" placeholder="请输入题目名称" />
-        </el-form-item>
-        <el-form-item label="题型">
-          <el-select v-model="questionForm.questionKind" style="width: 220px" @change="onQuestionKindChange">
-            <el-option v-for="item in questionKindOptions" :key="item.value" :label="item.label" :value="item.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="满分">
-          <el-input-number v-model="questionForm.maxScore" :min="0" :step="0.5" />
-        </el-form-item>
-        <el-form-item label="难度">
-          <el-select v-model="questionForm.difficulty" style="width: 220px">
-            <el-option v-for="item in difficultyOptions" :key="item.value" :label="item.label" :value="item.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="标签">
-          <el-input v-model="questionForm.tags" placeholder="多个标签用逗号分隔，如：期中,重点" />
-        </el-form-item>
-        <el-form-item label="题干">
-          <el-input v-model="questionForm.stem" type="textarea" :rows="3" placeholder="请输入题干" />
-        </el-form-item>
-        <el-form-item v-if="showOptionsField" label="选项">
-          <el-input v-model="questionForm.options" type="textarea" :rows="4" placeholder="每行一个选项" />
-        </el-form-item>
-        <el-form-item label="答案">
-          <el-input v-model="questionForm.answer" :placeholder="answerPlaceholder" />
-          <div class="cell-meta">{{ answerHelp }}</div>
-        </el-form-item>
-        <el-form-item label="解析">
-          <el-input v-model="questionForm.explanation" type="textarea" :rows="2" placeholder="请输入答案解析" />
-        </el-form-item>
-        <el-form-item v-if="showRubricField" label="评分标准">
-          <el-input
-            v-model="questionForm.scoringRubric"
-            type="textarea"
-            :rows="3"
-            placeholder="请输入评分标准，例如：回答包含 3 个要点各得 3 分；语句通顺 1 分"
-          />
-          <div class="cell-meta">仅供简答题使用。设置评分细则后，教师可据此进行主观题评分。</div>
-        </el-form-item>
-        <el-form-item label="关联知识点">
-          <el-checkbox-group v-model="questionForm.knowledgePointIds">
-            <el-checkbox v-for="item in knowledgePoints" :key="pointId(item)" :value="Number(item.knowledgePointId)">
-              {{ item.name }}
-            </el-checkbox>
-          </el-checkbox-group>
-          <div v-if="!knowledgePoints.length" class="cell-meta">当前课程尚未维护知识点</div>
-        </el-form-item>
-      </el-form>
+      <div class="question-form-wrap" @keydown.ctrl.enter.prevent="submitQuestion(false)">
+        <el-form label-width="96px">
+          <el-form-item label="题型">
+            <el-radio-group v-model="questionForm.questionKind" @change="onQuestionKindChange">
+              <el-radio-button
+                v-for="item in questionKindOptions"
+                :key="item.value"
+                :value="item.value"
+              >
+                {{ item.label }}
+              </el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+
+          <el-form-item label="题干">
+            <el-input
+              v-model="questionForm.stem"
+              type="textarea"
+              :rows="3"
+              placeholder="请输入题干；题目名称可留空，保存时自动取题干前 30 字"
+            />
+          </el-form-item>
+
+          <el-form-item v-if="showOptionsField" label="选项">
+            <div class="qopt-list">
+              <div v-for="(option, index) in questionForm.optionItems" :key="index" class="qopt-row">
+                <span class="qopt-label">{{ optionLetter(index) }}</span>
+                <el-input v-model="questionForm.optionItems[index]" maxlength="500" placeholder="请输入选项内容" />
+                <el-radio
+                  v-if="questionForm.questionKind === 'SINGLE'"
+                  v-model="questionForm.singleCorrect"
+                  :value="index"
+                  class="qopt-mark"
+                >
+                  正确
+                </el-radio>
+                <el-checkbox
+                  v-else
+                  v-model="questionForm.multiCorrect"
+                  :value="index"
+                  class="qopt-mark"
+                >
+                  正确
+                </el-checkbox>
+                <el-button
+                  link
+                  type="danger"
+                  :disabled="questionForm.optionItems.length <= 2"
+                  @click="removeQuestionOption(index)"
+                >
+                  删除
+                </el-button>
+              </div>
+              <div class="qopt-tools">
+                <el-button link type="primary" @click="addQuestionOption">+ 添加选项</el-button>
+                <span class="cell-meta">
+                  {{ questionForm.questionKind === 'SINGLE' ? '点选一个正确项' : '可勾选多个正确项' }}，至少保留 2 个选项
+                </span>
+              </div>
+            </div>
+          </el-form-item>
+
+          <el-form-item v-if="questionForm.questionKind === 'TRUE_FALSE'" label="答案">
+            <el-radio-group v-model="questionForm.answer">
+              <el-radio value="true">正确</el-radio>
+              <el-radio value="false">错误</el-radio>
+            </el-radio-group>
+          </el-form-item>
+
+          <el-form-item v-if="questionForm.questionKind === 'SHORT_TEXT'" label="参考答案">
+            <el-input
+              v-model="questionForm.answer"
+              type="textarea"
+              :rows="2"
+              placeholder="填写参考答案，供教师评分参考"
+            />
+          </el-form-item>
+
+          <el-form-item label="解析">
+            <el-input v-model="questionForm.explanation" type="textarea" :rows="2" placeholder="请输入答案解析" />
+          </el-form-item>
+
+          <el-form-item v-if="showRubricField" label="评分标准">
+            <el-input
+              v-model="questionForm.scoringRubric"
+              type="textarea"
+              :rows="3"
+              placeholder="请输入评分标准，例如：回答包含 3 个要点各得 3 分；语句通顺 1 分"
+            />
+            <div class="cell-meta">仅供简答题使用。设置评分细则后，教师可据此进行主观题评分。</div>
+          </el-form-item>
+
+          <el-form-item label="难度 / 分值">
+            <div class="qmeta-row">
+              <el-select v-model="questionForm.difficulty" style="width: 160px">
+                <el-option v-for="item in difficultyOptions" :key="item.value" :label="item.label" :value="item.value" />
+              </el-select>
+              <el-input-number v-model="questionForm.maxScore" :min="0" :step="0.5" />
+              <el-input v-model="questionForm.tags" placeholder="标签，逗号分隔，如：期中,重点" style="width: 240px" />
+            </div>
+          </el-form-item>
+
+          <el-form-item label="关联知识点">
+            <el-checkbox-group v-model="questionForm.knowledgePointIds">
+              <el-checkbox v-for="item in knowledgePoints" :key="pointId(item)" :value="Number(item.knowledgePointId)">
+                {{ item.name }}
+              </el-checkbox>
+            </el-checkbox-group>
+            <div v-if="!knowledgePoints.length" class="cell-meta">当前课程尚未维护知识点</div>
+          </el-form-item>
+
+          <el-form-item v-if="!questionEdit" label="题目名称">
+            <el-input v-model="questionForm.title" maxlength="200" placeholder="选填，留空自动取题干前 30 字" />
+          </el-form-item>
+        </el-form>
+      </div>
       <template #footer>
         <el-button @click="questionOpen = false">取 消</el-button>
-        <el-button type="primary" :loading="questionSaving" @click="submitQuestion">保存题目</el-button>
+        <el-button v-if="!questionEdit" :loading="questionSaving" @click="submitQuestion(true)">
+          保存并继续
+        </el-button>
+        <el-button type="primary" :loading="questionSaving" @click="submitQuestion(false)">保存题目</el-button>
       </template>
     </el-dialog>
 
@@ -1234,7 +1405,9 @@ import {
   getKnowledgePointDetail,
   listClassrooms,
   exportQuestionsExcel,
+  downloadQuestionTemplate,
   previewQuestionImport,
+  validateQuestionImportRow,
   importQuestions,
   exportResourcesZip,
   importResourcesZip,
@@ -1382,7 +1555,9 @@ const questionForm = reactive({
   questionKind: 'SINGLE',
   maxScore: 10,
   stem: '',
-  options: '选项 A\n选项 B\n选项 C',
+  optionItems: ['', '', ''],
+  singleCorrect: 0,
+  multiCorrect: [],
   answer: '',
   explanation: '',
   scoringRubric: '',
@@ -1684,18 +1859,6 @@ const showOptionsField = computed(
   () => questionForm.questionKind === 'SINGLE' || questionForm.questionKind === 'MULTIPLE'
 )
 const showRubricField = computed(() => questionForm.questionKind === 'SHORT_TEXT')
-const answerPlaceholder = computed(() => {
-  if (questionForm.questionKind === 'TRUE_FALSE') return '填写 true 或 false'
-  if (questionForm.questionKind === 'SHORT_TEXT') return '填写参考答案'
-  if (questionForm.questionKind === 'MULTIPLE') return '例如：1,3'
-  return '例如：2'
-})
-const answerHelp = computed(() => {
-  if (questionForm.questionKind === 'TRUE_FALSE') return '判断题填写 true 或 false。'
-  if (questionForm.questionKind === 'SHORT_TEXT') return '简答题填写参考答案，供教师端使用。'
-  if (questionForm.questionKind === 'MULTIPLE') return '多选题填写逗号分隔的选项序号。'
-  return '单选题填写一个选项序号，从 1 开始。'
-})
 
 const detailPointUnitTitle = computed(() => {
   const point = detailPoint.value
@@ -2604,14 +2767,8 @@ async function onResourceZipSelected(event) {
 
 /* ---------- 题库 ---------- */
 
-function handleQuestionCreateCommand(command) {
-  if (command === 'manual') {
-    openCreateQuestion()
-    return
-  }
-  if (command === 'library') {
-    questionLibraryVisible.value = true
-  }
+function openQuestionLibrary() {
+  questionLibraryVisible.value = true
 }
 
 async function shareQuestionToLibrary(question) {
@@ -2655,6 +2812,36 @@ async function batchShareSelectedQuestions() {
   } catch (e) {
     ElMessage.error(e?.message || '批量发布失败')
   }
+}
+
+async function batchArchiveSelectedQuestions() {
+  if (questionSelection.value.length === 0) return
+  const total = questionSelection.value.length
+  try {
+    await ElMessageBox.confirm(
+      `确认归档选中的 ${total} 道题？归档后不再显示在题库列表，可在数据库层面恢复。`,
+      '批量归档',
+      { type: 'warning', confirmButtonText: '归档', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  let failed = 0
+  for (const row of questionSelection.value) {
+    try {
+      await updateQuestionStatus(row.question.questionId, bindingId.value, { status: 'ARCHIVED' })
+    } catch {
+      failed += 1
+    }
+  }
+  if (failed) {
+    ElMessage.warning(`已归档 ${total - failed} 道，失败 ${failed} 道`)
+  } else {
+    ElMessage.success(`已归档 ${total} 道题`)
+  }
+  questionSelection.value = []
+  questionTableRef.value?.clearSelection()
+  await loadOverview()
 }
 
 async function withdrawQuestionFromLibrary(question) {
@@ -2783,6 +2970,16 @@ function triggerQuestionImportFile() {
   questionImportInputRef.value?.click()
 }
 
+async function downloadImportTemplate() {
+  try {
+    const blob = await downloadQuestionTemplate(bindingId.value)
+    saveAs(blob, '题库导入模板.xlsx')
+    ElMessage.success('模板已下载')
+  } catch (e) {
+    ElMessage.error(e?.message || '模板下载失败')
+  }
+}
+
 async function onQuestionImportFileSelected(event) {
   const file = event.target.files?.[0]
   event.target.value = ''
@@ -2793,7 +2990,14 @@ async function onQuestionImportFileSelected(event) {
     const formData = new FormData()
     formData.append('file', file)
     const res = await previewQuestionImport(bindingId.value, formData)
-    questionImportRows.value = Array.isArray(res.data) ? res.data : []
+    questionImportRows.value = (Array.isArray(res.data) ? res.data : []).map(row => ({
+      ...row,
+      optionsText: Array.isArray(row.options) ? row.options.join('\n') : '',
+      pointNames: String(row.knowledgePoints || '')
+        .split(/[、,，;；]/)
+        .map(value => value.trim())
+        .filter(Boolean)
+    }))
     if (!questionImportRows.value.length) {
       ElMessage.warning('表格中没有可导入的题目')
     }
@@ -2802,6 +3006,52 @@ async function onQuestionImportFileSelected(event) {
     ElMessage.error(e?.message || '解析失败')
   } finally {
     questionImportLoading.value = false
+  }
+}
+
+function syncImportOptions(row) {
+  row.options = String(row.optionsText || '')
+    .split('\n')
+    .map(value => value.trim())
+    .filter(Boolean)
+  revalidateQuestionImportRow(row)
+}
+
+function syncImportPoints(row) {
+  row.knowledgePoints = (row.pointNames || []).join('、')
+  revalidateQuestionImportRow(row)
+}
+
+async function revalidateQuestionImportRow(row) {
+  if (!row || !bindingId.value) return
+  const seq = (row._validateSeq || 0) + 1
+  row._validateSeq = seq
+  try {
+    const res = await validateQuestionImportRow(bindingId.value, {
+      stem: row.stem,
+      title: row.title,
+      questionKind: row.questionKind,
+      options: row.options,
+      answerText: row.answerText,
+      maxScore: row.maxScore,
+      explanation: row.explanation,
+      scoringRubric: row.scoringRubric,
+      knowledgePoints: row.knowledgePoints,
+      difficulty: row.difficulty,
+      tags: row.tags
+    })
+    if (row._validateSeq !== seq) return
+    const data = res.data || {}
+    row.title = data.title
+    row.questionKindLabel = data.questionKindLabel
+    row.answer = data.answer
+    row.knowledgePointIds = data.knowledgePointIds || []
+    row.errors = data.errors || []
+    row.valid = !!data.valid
+  } catch (e) {
+    if (row._validateSeq === seq) {
+      ElMessage.error(e?.message || '校验失败')
+    }
   }
 }
 
@@ -2817,17 +3067,59 @@ function backToAllQuestions() {
   currentQuestionFolderId.value = null
 }
 
-function answerToInput(question) {
+function optionLetter(index) {
+  return String.fromCharCode(65 + index)
+}
+
+function addQuestionOption() {
+  questionForm.optionItems.push('')
+}
+
+function removeQuestionOption(index) {
+  if (questionForm.optionItems.length <= 2) return
+  questionForm.optionItems.splice(index, 1)
+  if (questionForm.singleCorrect === index) questionForm.singleCorrect = 0
+  else if (questionForm.singleCorrect > index) questionForm.singleCorrect -= 1
+  questionForm.multiCorrect = questionForm.multiCorrect
+    .filter(item => item !== index)
+    .map(item => (item > index ? item - 1 : item))
+}
+
+function fillQuestionForm(question) {
   const answer = question.answer || {}
-  if (question.questionKind === 'SINGLE') {
-    return answer.choiceIndex != null ? String(Number(answer.choiceIndex) + 1) : ''
-  }
-  if (question.questionKind === 'MULTIPLE') {
-    return (answer.choiceIndices || []).map(index => Number(index) + 1).join(',')
-  }
-  if (question.questionKind === 'TRUE_FALSE') return answer.correctBoolean ? 'true' : 'false'
-  if (question.questionKind === 'SHORT_TEXT') return answer.referenceAnswer || ''
-  return ''
+  const kind = question.questionKind || 'SINGLE'
+  const pointNames = String(question.knowledgePoints || '')
+    .split(/[,，、;；]/)
+    .map(value => value.trim())
+    .filter(Boolean)
+  Object.assign(questionForm, {
+    title: question.title || '',
+    questionKind: kind,
+    maxScore: Number(question.maxScore ?? 10),
+    stem: question.stem || '',
+    optionItems:
+      Array.isArray(question.options) && question.options.length
+        ? question.options.map(value => String(value ?? ''))
+        : ['', '', ''],
+    singleCorrect: Number(answer.choiceIndex ?? 0) || 0,
+    multiCorrect: Array.isArray(answer.choiceIndices)
+      ? answer.choiceIndices.map(item => Number(item)).filter(Number.isInteger)
+      : [],
+    answer:
+      kind === 'TRUE_FALSE'
+        ? (answer.correctBoolean ? 'true' : 'false')
+        : kind === 'SHORT_TEXT'
+          ? (answer.referenceAnswer || '')
+          : '',
+    explanation: question.explanation || '',
+    scoringRubric: question.scoringRubric || '',
+    knowledgePointIds: knowledgePoints.value
+      .filter(point => pointNames.includes(point.name))
+      .map(point => Number(point.knowledgePointId))
+      .filter(Boolean),
+    difficulty: question.difficulty || 'MEDIUM',
+    tags: question.tags || ''
+  })
 }
 
 function openCreateQuestion() {
@@ -2837,7 +3129,9 @@ function openCreateQuestion() {
     questionKind: 'SINGLE',
     maxScore: 10,
     stem: '',
-    options: '选项 A\n选项 B\n选项 C',
+    optionItems: ['', '', ''],
+    singleCorrect: 0,
+    multiCorrect: [],
     answer: '',
     explanation: '',
     scoringRubric: '',
@@ -2850,75 +3144,77 @@ function openCreateQuestion() {
 
 function openQuestionVersion(question) {
   questionEdit.value = question
-  const pointNames = String(question.knowledgePoints || '')
-    .split(/[,，、;；]/)
-    .map(value => value.trim())
-    .filter(Boolean)
-  Object.assign(questionForm, {
-    title: question.title || '',
-    questionKind: question.questionKind || 'SINGLE',
-    maxScore: Number(question.maxScore ?? 10),
-    stem: question.stem || '',
-    options:
-      Array.isArray(question.options) && question.options.length
-        ? question.options.join('\n')
-        : '选项 A\n选项 B\n选项 C',
-    answer: answerToInput(question),
-    explanation: question.explanation || '',
-    scoringRubric: question.scoringRubric || '',
-    knowledgePointIds: knowledgePoints.value
-      .filter(point => pointNames.includes(point.name))
-      .map(point => Number(point.knowledgePointId))
-      .filter(Boolean),
-    difficulty: question.difficulty || 'MEDIUM',
-    tags: question.tags || ''
-  })
+  fillQuestionForm(question)
+  questionOpen.value = true
+}
+
+function copyQuestionAsNew(question) {
+  questionEdit.value = null
+  fillQuestionForm(question)
+  questionForm.title = ''
   questionOpen.value = true
 }
 
 function onQuestionKindChange(kind) {
-  if (kind === 'TRUE_FALSE') questionForm.answer = 'true'
-  else if (kind === 'SHORT_TEXT') questionForm.answer = ''
+  if (kind === 'TRUE_FALSE') {
+    questionForm.answer = questionForm.answer === 'false' ? 'false' : 'true'
+  } else if (kind === 'SHORT_TEXT') {
+    questionForm.answer = ''
+  } else {
+    questionForm.answer = ''
+    if (kind === 'SINGLE' && questionForm.multiCorrect.length) {
+      questionForm.singleCorrect = questionForm.multiCorrect[0]
+      questionForm.multiCorrect = []
+    }
+  }
 }
 
 function buildAnswer(kind) {
   const value = String(questionForm.answer ?? '').trim()
-  if (kind === 'SINGLE') return { choiceIndex: Number(value) - 1 }
+  if (kind === 'SINGLE') return { choiceIndex: Number(questionForm.singleCorrect) || 0 }
   if (kind === 'MULTIPLE') {
-    return {
-      choiceIndices: value
-        .split(',')
-        .map(item => Number(item.trim()) - 1)
-        .filter(Number.isInteger)
-    }
+    return { choiceIndices: [...new Set(questionForm.multiCorrect)].sort((a, b) => a - b) }
   }
   if (kind === 'TRUE_FALSE') return { correctBoolean: value.toLowerCase() === 'true' }
   return { referenceAnswer: value }
 }
 
-async function submitQuestion() {
+async function submitQuestion(continueNext = false) {
   const kind = questionForm.questionKind
-  if (!questionEdit.value && !questionForm.title.trim()) {
-    ElMessage.warning('请填写题目名称')
-    return
-  }
-  if (!questionForm.stem.trim()) {
+  const stem = questionForm.stem.trim()
+  if (!stem) {
     ElMessage.warning('请填写题干')
     return
   }
-  if (!String(questionForm.answer ?? '').trim()) {
+  const optionValues = questionForm.optionItems.map(value => value.trim()).filter(Boolean)
+  if (showOptionsField.value) {
+    if (optionValues.length < 2) {
+      ElMessage.warning('选择题至少需要 2 个选项')
+      return
+    }
+    if (questionForm.optionItems.some(value => !value.trim())) {
+      ElMessage.warning('存在空选项，请填写内容或删除该行')
+      return
+    }
+    if (kind === 'SINGLE' && (questionForm.singleCorrect < 0 || questionForm.singleCorrect >= optionValues.length)) {
+      ElMessage.warning('请选择一个正确选项')
+      return
+    }
+    if (kind === 'MULTIPLE' && !questionForm.multiCorrect.length) {
+      ElMessage.warning('请至少勾选一个正确选项')
+      return
+    }
+  }
+  if ((kind === 'TRUE_FALSE' || kind === 'SHORT_TEXT') && !String(questionForm.answer ?? '').trim()) {
     ElMessage.warning('请填写答案')
     return
   }
-  const optionValues = questionForm.options
-    .split('\n')
-    .map(value => value.trim())
-    .filter(Boolean)
+  const title = questionForm.title.trim() || stem.slice(0, 30)
   const payload = {
     bindingId: Number(bindingId.value),
     folderId: currentQuestionFolderId.value ? Number(currentQuestionFolderId.value) : null,
     questionKind: kind,
-    stem: questionForm.stem.trim(),
+    stem,
     options: kind === 'TRUE_FALSE' ? ['正确', '错误'] : kind === 'SHORT_TEXT' ? [] : optionValues,
     answer: buildAnswer(kind),
     explanation: questionForm.explanation.trim(),
@@ -2933,11 +3229,24 @@ async function submitQuestion() {
     if (questionEdit.value) {
       await createQuestionVersion(questionEdit.value.questionId, payload)
       ElMessage.success('题目新版本已保存')
+      questionOpen.value = false
+    } else if (continueNext) {
+      await createQuestion({ ...payload, title })
+      ElMessage.success('已保存，可继续录入下一题')
+      questionForm.title = ''
+      questionForm.stem = ''
+      questionForm.optionItems = ['', '', '']
+      questionForm.singleCorrect = 0
+      questionForm.multiCorrect = []
+      questionForm.answer = kind === 'TRUE_FALSE' ? 'true' : ''
+      questionForm.explanation = ''
+      questionForm.scoringRubric = ''
+      questionForm.tags = ''
     } else {
-      await createQuestion({ ...payload, title: questionForm.title.trim() })
+      await createQuestion({ ...payload, title })
       ElMessage.success('题目已创建')
+      questionOpen.value = false
     }
-    questionOpen.value = false
     await loadOverview()
   } catch (e) {
     ElMessage.error(e?.message || '题目保存失败')
@@ -3444,6 +3753,40 @@ onBeforeUnmount(() => {
   margin-top: 2px;
   font-size: 12px;
   color: #909399;
+}
+.question-form-wrap {
+  max-height: 68vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.qopt-list {
+  width: 100%;
+}
+.qopt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.qopt-label {
+  width: 18px;
+  font-weight: 600;
+  color: #606266;
+}
+.qopt-mark {
+  margin-right: 0;
+  white-space: nowrap;
+}
+.qopt-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.qmeta-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 .file-title {
   display: flex;

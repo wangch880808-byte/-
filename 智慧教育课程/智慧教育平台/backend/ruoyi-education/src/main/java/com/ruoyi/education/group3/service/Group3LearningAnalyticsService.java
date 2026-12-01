@@ -406,17 +406,51 @@ public class Group3LearningAnalyticsService implements LearningAnalyticsProvider
         }
         return switch (kind)
         {
-            case "SINGLE" -> correct.has("choiceIndex") && student.has("choiceIndex")
-                    && correct.path("choiceIndex").asInt(-1) == student.path("choiceIndex").asInt(-2);
+            case "SINGLE" -> {
+                Integer expected = firstInt(correct, "choiceIndex", "choice_index", "correct_index");
+                Integer actual = firstInt(student, "choiceIndex", "choice_index");
+                yield expected != null && expected.equals(actual);
+            }
             case "MULTIPLE" -> {
-                Set<Integer> expected = intSet(correct.path("choiceIndices"));
-                Set<Integer> actual = intSet(student.path("choiceIndices"));
+                Set<Integer> expected = intSet(first(correct, "choiceIndices", "choice_indices"));
+                Set<Integer> actual = intSet(first(student, "choiceIndices", "choice_indices"));
                 yield expected != null && actual != null && expected.equals(actual);
             }
-            case "TRUE_FALSE" -> correct.has("correctBoolean") && student.has("correctBoolean")
-                    && correct.path("correctBoolean").asBoolean() == student.path("correctBoolean").asBoolean();
+            case "TRUE_FALSE" -> {
+                Boolean expected = firstBoolean(correct, "correctBoolean", "correct_boolean");
+                Boolean actual = firstBoolean(student, "correctBoolean", "correct_boolean");
+                yield expected != null && expected.equals(actual);
+            }
             default -> null;
         };
+    }
+
+    private JsonNode first(JsonNode node, String... fields)
+    {
+        if (node == null)
+        {
+            return null;
+        }
+        for (String field : fields)
+        {
+            if (node.has(field))
+            {
+                return node.get(field);
+            }
+        }
+        return null;
+    }
+
+    private Integer firstInt(JsonNode node, String... fields)
+    {
+        JsonNode value = first(node, fields);
+        return value == null || !value.isNumber() ? null : value.asInt();
+    }
+
+    private Boolean firstBoolean(JsonNode node, String... fields)
+    {
+        JsonNode value = first(node, fields);
+        return value == null || !value.isBoolean() ? null : value.asBoolean();
     }
 
     private Set<Integer> intSet(JsonNode node)
