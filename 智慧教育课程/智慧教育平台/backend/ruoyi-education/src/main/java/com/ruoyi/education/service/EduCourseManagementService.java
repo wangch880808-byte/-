@@ -156,8 +156,9 @@ public class EduCourseManagementService {
         }
         management.lockClass(classId);
         if (portal.countActiveBinding(courseId, classId) == 0) return;
+        // 只解绑本课程与该教学班的绑定；教学班归学校所有，是否归档由教学班管理决定，
+        // 这里不应写 status，否则教师误删后会因绑定校验要求 ACTIVE 而永久无法重新绑定。
         management.detachClass(courseId, classId, SecurityUtils.getUserId());
-        if (management.activeBindingCount(classId) == 0) management.archiveClass(classId);
     }
 
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)

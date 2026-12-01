@@ -23,7 +23,6 @@ public interface EduCourseManagementMapper {
     int renameClass(@Param("classId") Long classId, @Param("name") String name);
     int detachClass(@Param("courseId") Long courseId, @Param("classId") Long classId,
             @Param("operatorId") Long operatorId);
-    int archiveClass(@Param("classId") Long classId);
     List<Long> activeStudentIds(@Param("classId") Long classId, @Param("ids") List<Long> ids);
     int endStudents(@Param("classId") Long classId, @Param("ids") List<Long> ids,
             @Param("operatorId") Long operatorId, @Param("reason") String reason);

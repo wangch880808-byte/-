@@ -867,7 +867,9 @@ public class EduPortalServiceImpl implements IEduPortalService {
         if (!"DRAFT".equals(status) && !"ACTIVE".equals(status) && !"ARCHIVED".equals(status)) {
             throw new ServiceException("不支持的课程状态：" + status);
         }
-        requireCourseOwnership(id, "发布或撤回课程");
+        // 状态变更本身就是离开归档的通道，不能套用「已归档只允许查看」拦截；
+        // 只校验负责人/管理员归属。
+        requireCourseOwner(courseSpaceMapper.selectById(id), "发布或撤回课程");
         portalMapper.updateCourseStatus(id, status);
     }
 
