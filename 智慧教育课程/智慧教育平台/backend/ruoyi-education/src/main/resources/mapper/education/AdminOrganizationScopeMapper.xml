@@ -36,7 +36,10 @@
                   FROM edu_class_student cs
                  WHERE cs.teaching_class_id = tc.id
                    AND cs.joined_at &lt;= #{at}
-                   AND (cs.left_at IS NULL OR cs.left_at &gt; #{at})) AS student_count,
+                   AND (cs.left_at IS NULL OR cs.left_at &gt; #{at})
+                   AND EXISTS (SELECT 1 FROM v_identity_user u
+                                WHERE u.user_id = cs.user_id
+                                  AND u.status = '0' AND u.del_flag = '0')) AS student_count,
                EXISTS (SELECT 1
                          FROM edu_class_student cs
                         WHERE cs.teaching_class_id = tc.id

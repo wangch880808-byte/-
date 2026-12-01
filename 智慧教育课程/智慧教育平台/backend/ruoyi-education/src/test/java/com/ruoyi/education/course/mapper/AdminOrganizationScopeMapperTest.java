@@ -65,6 +65,7 @@ class AdminOrganizationScopeMapperTest
                 statement.execute("DROP TABLE IF EXISTS edu_course_class_binding");
                 statement.execute("DROP TABLE IF EXISTS edu_course_space");
                 statement.execute("DROP TABLE IF EXISTS edu_teaching_class");
+                statement.execute("DROP TABLE IF EXISTS v_identity_user");
                 statement.execute("""
                         CREATE TABLE edu_teaching_class (
                             id BIGINT PRIMARY KEY,
@@ -102,7 +103,20 @@ class AdminOrganizationScopeMapperTest
                             CHECK(left_at IS NULL OR left_at > joined_at)
                         )
                         """);
+                // 生产环境是视图，这里用同构表验证有效账号过滤。
+                statement.execute("""
+                        CREATE TABLE v_identity_user (
+                            user_id BIGINT PRIMARY KEY,
+                            status CHAR(1) NOT NULL,
+                            del_flag CHAR(1) NOT NULL
+                        )
+                        """);
             }
+            insertUser(connection, 7001L, "0", "0");
+            insertUser(connection, 7002L, "0", "0");
+            insertUser(connection, 7003L, "0", "0");
+            insertUser(connection, 7004L, "0", "0");
+            insertUser(connection, 7005L, "1", "0");
             insertClass(connection, 100L, 10L, "班级 A", "A", "ACTIVE");
             insertClass(connection, 101L, 10L, "班级 B", "B", "ACTIVE");
             insertClass(connection, 102L, 10L, "草稿班", "D", "DRAFT");
@@ -119,6 +133,8 @@ class AdminOrganizationScopeMapperTest
             insertStudent(connection, 100L, 7002L, AT.minusDays(5), AT.plusDays(1));
             insertStudent(connection, 100L, 7003L, AT.minusDays(1), AT.minusHours(2));
             insertStudent(connection, 100L, 7004L, AT.plusDays(1), null);
+            // 7005 在班但在班账号已停用：不计入当前有效学生数。
+            insertStudent(connection, 100L, 7005L, AT.minusDays(10), null);
             insertStudent(connection, 101L, 7001L, AT.minusDays(3), null);
             insertStudent(connection, 103L, 7001L, AT.minusDays(1), null);
         }
@@ -306,6 +322,19 @@ class AdminOrganizationScopeMapperTest
             statement.setLong(3, courseId);
             statement.setTimestamp(4, Timestamp.valueOf(publishedAt));
             statement.setTimestamp(5, endedAt == null ? null : Timestamp.valueOf(endedAt));
+            statement.executeUpdate();
+        }
+    }
+
+    private void insertUser(Connection connection, long userId, String status, String delFlag)
+            throws Exception
+    {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO v_identity_user(user_id, status, del_flag) VALUES (?,?,?)"))
+        {
+            statement.setLong(1, userId);
+            statement.setString(2, status);
+            statement.setString(3, delFlag);
             statement.executeUpdate();
         }
     }

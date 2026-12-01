@@ -31,10 +31,11 @@
         </div>
         <div v-if="canManage || course.canManageOutline || course.canManagePoints" class="edu-hero-actions">
           <el-button v-if="canManage" @click="openEdit">编辑课程</el-button>
-          <el-button v-if="(course.canManageOutline || course.canManagePoints) && course.outlineDirty" type="warning" plain
+          <el-button v-if="(course.canManageOutline || course.canManagePoints) && course.outlineDirty && course.status !== 'ARCHIVED'" type="warning" plain
             :loading="publishing" @click="publishOutline">发布目录</el-button>
-          <el-button v-if="canManage" :type="isActive ? 'danger' : 'success'" plain @click="toggleStatus">
-            {{ isActive ? '撤回发布' : '发布课程' }}
+          <el-button v-if="canManage" type="info" plain @click="archiveCourse">归档课程</el-button>
+          <el-button v-if="course.canManage === true" :type="isActive ? 'danger' : 'success'" plain @click="toggleStatus">
+            {{ isActive ? '撤回发布' : course.status === 'ARCHIVED' ? '重新发布' : '发布课程' }}
           </el-button>
         </div>
       </div>
@@ -212,18 +213,36 @@ async function publishOutline() {
 
 async function toggleStatus() {
   const publish = !isActive.value
+  const restoring = course.value.status === 'ARCHIVED'
   try {
     await proxy.$modal.confirm(
-      publish
-        ? '发布后，本课程教学班的学生就能看到这门课。'
-        : '撤回后学生端立刻看不到这门课，已提交的作业与成绩不受影响。'
+      restoring
+        ? '重新发布后，本课程教学班的学生将重新看到这门课。'
+        : publish
+          ? '发布后，本课程教学班的学生就能看到这门课。'
+          : '撤回后学生端立刻看不到这门课，已提交的作业与成绩不受影响。'
     )
   } catch (e) {
     return
   }
   try {
     await changeCourseStatus(courseId.value, publish ? 'ACTIVE' : 'DRAFT')
-    proxy.$modal.msgSuccess(publish ? '已发布' : '已撤回')
+    proxy.$modal.msgSuccess(restoring ? '已重新发布' : publish ? '已发布' : '已撤回')
+    load()
+  } catch (e) {
+    proxy.$modal.msgError(eduErrorText(e))
+  }
+}
+
+async function archiveCourse() {
+  try {
+    await proxy.$modal.confirm('归档后学生端将立刻看不到这门课，课程变为只读；之后可在本页重新发布恢复。')
+  } catch (e) {
+    return
+  }
+  try {
+    await changeCourseStatus(courseId.value, 'ARCHIVED')
+    proxy.$modal.msgSuccess('课程已归档')
     load()
   } catch (e) {
     proxy.$modal.msgError(eduErrorText(e))

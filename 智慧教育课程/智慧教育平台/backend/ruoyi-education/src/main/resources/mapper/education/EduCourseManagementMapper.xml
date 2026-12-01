@@ -13,7 +13,7 @@
                team.team_role AS teamRole, team.permissions AS permissions
         FROM edu_course_teacher team
         WHERE team.course_space_id = #{courseId} AND team.user_id = #{userId}
-          AND team.ended_at IS NULL AND <include refid="activeTeacherAccount"/>
+          AND (team.ended_at IS NULL OR team.ended_at &gt; NOW(3)) AND <include refid="activeTeacherAccount"/>
     </select>
     <select id="teamClassAccess" resultType="java.util.Map">
         SELECT MAX(team.can_manage_students) AS canManageStudents, MAX(team.can_export) AS canExport
@@ -23,7 +23,7 @@
         WHERE binding.teaching_class_id = #{classId} AND binding.published_at &lt;= NOW(3)
           AND (binding.ended_at IS NULL OR binding.ended_at &gt; NOW(3))
           AND course.deleted_at IS NULL AND course.status &lt;&gt; 'ARCHIVED'
-          AND team.user_id = #{userId} AND team.ended_at IS NULL AND <include refid="activeTeacherAccount"/>
+          AND team.user_id = #{userId} AND (team.ended_at IS NULL OR team.ended_at &gt; NOW(3)) AND <include refid="activeTeacherAccount"/>
         HAVING COUNT(*) > 0
     </select>
     <select id="team" resultType="java.util.Map">
@@ -41,7 +41,7 @@
         FROM edu_course_teacher team
         LEFT JOIN v_identity_user u ON u.user_id = team.user_id
         LEFT JOIN v_identity_dept d ON d.dept_id = u.dept_id
-        WHERE team.course_space_id = #{courseId} AND team.ended_at IS NULL
+        WHERE team.course_space_id = #{courseId} AND (team.ended_at IS NULL OR team.ended_at &gt; NOW(3))
         ORDER BY teamRole, userId
     </select>
     <select id="teacherCandidates" resultType="java.util.Map">
@@ -88,9 +88,6 @@
         SET ended_at = GREATEST(NOW(3), TIMESTAMPADD(MICROSECOND, 1000, published_at)),
             ended_by_user_id = #{operatorId}, end_reason = '教师删除教学班'
         WHERE course_space_id = #{courseId} AND teaching_class_id = #{classId} AND ended_at IS NULL
-    </update>
-    <update id="archiveClass">
-        UPDATE edu_teaching_class SET status = 'ARCHIVED' WHERE id = #{classId}
     </update>
     <select id="activeStudentIds" resultType="java.lang.Long">
         SELECT user_id FROM edu_class_student WHERE teaching_class_id = #{classId}

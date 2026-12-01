@@ -82,10 +82,10 @@ public interface EduCourseAccessService {
     /** 当前教学班成员可读取本班有效任课教师的公开教学信息。 */
     List<EduTeacherRef> activeTeachers(Long classId);
 
-    /** 某教师当前被授权的全部班级（valid_to IS NULL）。 */
+    /** 某教师当前被授权的全部班级：valid_from 已生效且 valid_to 未到（为空视为无限期），且教学班状态为 ACTIVE。 */
     List<EduClassRef> classesOfTeacher(Long userId);
 
-    /** 某学生当前在班的全部班级（left_at IS NULL）。 */
+    /** 某学生当前在班的全部班级：joined_at 已生效且 left_at 未到（为空视为仍在班），且教学班状态为 ACTIVE。 */
     List<EduClassRef> classesOfStudent(Long userId);
 
     /**
