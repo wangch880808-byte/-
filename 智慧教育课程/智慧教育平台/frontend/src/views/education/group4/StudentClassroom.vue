@@ -23,6 +23,14 @@
     </el-card>
 
     <template v-else>
+      <el-alert
+        v-if="taskHint"
+        class="task-alert"
+        :title="taskHint"
+        type="warning"
+        show-icon
+        :closable="false"
+      />
       <el-card shadow="never">
         <template #header>
           <div class="card-head">
@@ -34,15 +42,16 @@
             </div>
           </div>
         </template>
-        <p class="muted">第 {{ pageNo }} 页</p>
+        <p class="muted">第 {{ pageNo }} 页 · 教师布置任务后约几秒内会自动出现在下方</p>
 
         <SlidePreview :preview-url="snapshot?.previewUrl" :page-no="pageNo" empty-text="跟随教师翻页（服务端快照）" />
 
-        <section class="block">
+        <section class="block" :class="{ 'task-pending': attendance && !checkedIn && attendance.status === 'OPEN' }">
           <div class="block-title">
-            <h4>课堂签到</h4>
+            <h4>课堂签到 <el-tag v-if="attendance && !checkedIn && attendance.status === 'OPEN'" size="small" type="danger">待完成</el-tag></h4>
             <ActivityCountdown v-if="attendance" :closes-at="attendance.closesAt" :server-time="snapshot?.serverTime" />
           </div>
+          <p v-if="!attendance" class="muted">教师发起签到后，这里会出现签到按钮。</p>
           <el-button
             type="primary"
             class="full"
@@ -54,9 +63,9 @@
           </el-button>
         </section>
 
-        <section v-if="quiz" class="block">
+        <section v-if="quiz" class="block" :class="{ 'task-pending': quiz.status === 'OPEN' && !submitted }">
           <div class="block-title">
-            <h4>{{ quiz.title || '随堂题' }}</h4>
+            <h4>{{ quiz.title || '随堂题' }} <el-tag v-if="quiz.status === 'OPEN' && !submitted" size="small" type="danger">待完成</el-tag></h4>
             <ActivityCountdown :closes-at="quiz.closesAt" :server-time="snapshot?.serverTime" />
           </div>
           <p v-if="quiz.question?.stem" class="stem">{{ quiz.question.stem }}</p>
@@ -86,13 +95,19 @@
           <el-button
             type="primary"
             class="full"
-            :disabled="status !== 'RUNNING' || submitted || !!busy"
+            :disabled="status !== 'RUNNING' || submitted || !!busy || quiz.status === 'CLOSED'"
             :loading="busy === 'submit'"
             @click="submit"
           >
             {{ submitted ? '已提交' : '提交答案' }}
           </el-button>
           <p v-if="submitted" class="ok">提交成功。重复点击不会新增有效作答记录。</p>
+          <div v-if="publishedAnswer" class="published-block">
+            <p class="published-label">参考答案（教师已公布）</p>
+            <p class="published">{{ publishedAnswer }}</p>
+            <p v-if="publishedExplanation" class="explanation">{{ publishedExplanation }}</p>
+          </div>
+          <p v-else-if="quiz.status === 'CLOSED'" class="muted">活动已关闭，等待教师公布答案。</p>
         </section>
       </el-card>
     </template>
@@ -105,7 +120,7 @@ import { ElMessage } from 'element-plus'
 import * as api from '@/api/education/classroom'
 import { useClassroomSync } from '@/composables/useClassroomSync'
 import { usePolling } from '@/composables/usePolling'
-import { newIdempotencyKey, quizKind, statusText, statusType } from '@/utils/classroom'
+import { KIND_TEXT, formatAnswer, newIdempotencyKey, quizKind, statusText, statusType } from '@/utils/classroom'
 import SlidePreview from '@/components/education/SlidePreview.vue'
 import ActivityCountdown from '@/components/education/ActivityCountdown.vue'
 
@@ -124,11 +139,16 @@ const error = ref('')
 const answer = ref('')
 const multiAnswer = ref([])
 const pendingKey = ref('')
+const seenActivityIds = ref(new Set())
+const activityToastReady = ref(false)
 
 const { online, stateSeq, start, stop, pull } = useClassroomSync({
   getSessionId: () => sessionId.value,
   view: 'student',
-  onSnapshot: data => { snapshot.value = data }
+  onSnapshot: data => {
+    snapshot.value = data
+    notifyNewActivities(data?.openActivities || [])
+  }
 })
 
 const { start: startPoll, stop: stopPoll } = usePolling(refreshActive, 5000)
@@ -143,9 +163,44 @@ const kind = computed(() => quizKind(quiz.value?.question))
 const checkedIn = computed(() => !!snapshot.value?.myParticipation?.checkedIn)
 const submitted = computed(() => !!snapshot.value?.myParticipation?.lastResponseId)
 const active = computed(() => snapshot.value?.status === 'RUNNING' || snapshot.value?.status === 'PAUSED')
+const publishedAnswer = computed(() => {
+  const question = quiz.value?.question
+  if (!question) return ''
+  if (question.answer != null && question.answer !== '') return formatAnswer(question.answer)
+  if (question.correctOption != null && question.correctOption !== '') return formatAnswer(question.correctOption)
+  return ''
+})
+const publishedExplanation = computed(() => quiz.value?.question?.explanation || '')
+const taskHint = computed(() => {
+  if (phase.value !== 'sync') return ''
+  const tips = []
+  if (attendance.value?.status === 'OPEN' && !checkedIn.value) tips.push('请完成课堂签到')
+  if (quiz.value?.status === 'OPEN' && !submitted.value) tips.push(`请完成${quiz.value.title || '随堂题'}`)
+  if (!tips.length) return ''
+  return `教师布置了新任务：${tips.join('；')}`
+})
 
 function optionValue(index) {
   return String.fromCharCode(65 + index)
+}
+
+function notifyNewActivities(list) {
+  const nextIds = new Set()
+  for (const item of list || []) {
+    if (!item?.activityId || item.status !== 'OPEN') continue
+    const id = String(item.activityId)
+    nextIds.add(id)
+    if (activityToastReady.value && !seenActivityIds.value.has(id)) {
+      const kindLabel = KIND_TEXT[item.activityKind] || item.activityKind || '课堂活动'
+      ElMessage({
+        type: 'warning',
+        duration: 5000,
+        message: `教师布置了新的${kindLabel}：${item.title || kindLabel}，请尽快完成`
+      })
+    }
+  }
+  seenActivityIds.value = new Set([...seenActivityIds.value, ...nextIds])
+  activityToastReady.value = true
 }
 
 async function refreshActive() {
@@ -185,8 +240,11 @@ async function join() {
   if (!sessionId.value) return
   joining.value = true
   try {
+    activityToastReady.value = false
+    seenActivityIds.value = new Set()
     snapshot.value = await api.joinSession(sessionId.value)
     stateSeq.value = Number(snapshot.value?.stateSeq) || 0
+    notifyNewActivities(snapshot.value?.openActivities || [])
     phase.value = 'sync'
     stopPoll()
     start()
@@ -256,14 +314,32 @@ onBeforeUnmount(() => {
 .hint { margin-top: 16px; color: #8a96a9; font-size: 12px; line-height: 1.6; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .head-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.task-alert { margin-bottom: 4px; }
 .block { margin-top: 16px; padding-top: 12px; border-top: 1px solid #eef2f7; }
+.task-pending {
+  padding: 12px;
+  border: 1px solid #fdba74;
+  border-radius: 8px;
+  background: #fff7ed;
+  border-top-color: #fdba74;
+}
 .block-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-.block-title h4 { margin: 0; }
+.block-title h4 { margin: 0; display: flex; align-items: center; gap: 8px; }
 .stem { margin: 0 0 10px; line-height: 1.6; }
 .options { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 12px; width: 100%; }
 .option { margin-right: 0; white-space: normal; height: auto; }
 .full { width: 100%; min-height: 40px; }
 .ok { color: #16a34a; font-size: 13px; margin-top: 8px; }
+.published-block {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+.published-label { margin: 0 0 6px; color: #1d4ed8; font-size: 13px; font-weight: 600; }
+.published { margin: 0; color: #1e3a8a; font-size: 16px; font-weight: 600; }
+.explanation { margin: 8px 0 0; color: #475569; font-size: 13px; line-height: 1.6; }
 @media (max-width: 760px) {
   .join-btn { width: 100%; }
 }

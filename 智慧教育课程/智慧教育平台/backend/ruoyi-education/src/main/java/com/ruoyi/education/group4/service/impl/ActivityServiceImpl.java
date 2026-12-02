@@ -19,6 +19,7 @@ import com.ruoyi.education.group4.domain.activity.EduActivityTarget;
 import com.ruoyi.education.group4.domain.classroom.EduClassSession;
 import com.ruoyi.education.group4.domain.BindingContext;
 import com.ruoyi.education.group4.dto.activity.ActivityStatisticsResponse;
+import com.ruoyi.education.group4.dto.activity.AnswerItem;
 import com.ruoyi.education.group4.dto.activity.CheckinResponse;
 import com.ruoyi.education.group4.dto.activity.CreateActivityRequest;
 import com.ruoyi.education.group4.dto.activity.CreateActivityResponse;
@@ -39,6 +40,7 @@ import com.ruoyi.education.group4.port.CourseAccessPort;
 import com.ruoyi.education.group4.port.ResourceAccessPort;
 import com.ruoyi.education.group4.service.IActivityService;
 import com.ruoyi.education.group4.support.EducationDateUtils;
+import com.ruoyi.education.group4.support.QuizAnswerGrader;
 
 /**
  * 课堂活动服务实现。
@@ -216,11 +218,29 @@ public class ActivityServiceImpl implements IActivityService
         revision.setResponseId(response.getId());
         revision.setRevisionNo(1);
         revision.setAnswerJson(JSON.toJSONString(request.getAnswers()));
-        revision.setIsCorrect(null);
+        revision.setIsCorrect(gradeQuizAnswer(activity, request.getAnswers()));
         revision.setRecordedByUserId(userId);
         revision.setRecordedAt(now);
         responseRevisionMapper.insert(revision);
         return toSubmitResult(response, false);
+    }
+
+    private Boolean gradeQuizAnswer(EduActivityInstance activity, List<AnswerItem> answers)
+    {
+        if (activity.getQuestionVersionId() == null)
+        {
+            return null;
+        }
+        try
+        {
+            Map<String, Object> question = resourceAccessPort.getQuestionTeacherSnapshot(activity.getQuestionVersionId());
+            return QuizAnswerGrader.grade(question.get("answer"), answers);
+        }
+        catch (RuntimeException ex)
+        {
+            // 题库答案缺失或格式未知时不阻断提交，仅跳过自动判分。
+            return null;
+        }
     }
 
     @Override
