@@ -18,6 +18,7 @@ import com.ruoyi.education.group4.domain.activity.EduActivityResponseRevision;
 import com.ruoyi.education.group4.domain.activity.EduActivityTarget;
 import com.ruoyi.education.group4.domain.classroom.EduClassSession;
 import com.ruoyi.education.group4.domain.BindingContext;
+import com.ruoyi.education.group4.domain.BindingMember;
 import com.ruoyi.education.group4.dto.activity.ActivityStatisticsResponse;
 import com.ruoyi.education.group4.dto.activity.AnswerItem;
 import com.ruoyi.education.group4.dto.activity.CheckinResponse;
@@ -334,14 +335,14 @@ public class ActivityServiceImpl implements IActivityService
     private void captureTargets(EduActivityInstance instance)
     {
         Date capturedAt = new Date();
-        List<Map<String, Object>> students = supportMapper.selectActiveStudentsForBinding(instance.getBindingId());
-        for (Map<String, Object> student : students)
+        List<BindingMember> members = courseAccessPort.listActiveMembers(instance.getBindingId());
+        for (BindingMember member : members)
         {
             EduActivityTarget target = new EduActivityTarget();
             target.setActivityId(instance.getId());
-            target.setTeachingClassId(toLong(student.get("teaching_class_id")));
-            target.setStudentUserId(toLong(student.get("student_user_id")));
-            target.setEnrollmentId(toLong(student.get("enrollment_id")));
+            target.setTeachingClassId(member.teachingClassId());
+            target.setStudentUserId(member.userId());
+            target.setEnrollmentId(member.enrollmentId());
             target.setTargetStatus("REQUIRED");
             target.setCapturedAt(capturedAt);
             activityTargetMapper.insert(target);
