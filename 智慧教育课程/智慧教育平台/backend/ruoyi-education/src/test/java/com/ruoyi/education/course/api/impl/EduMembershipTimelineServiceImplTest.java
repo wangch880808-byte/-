@@ -159,7 +159,9 @@ class EduMembershipTimelineServiceImplTest
     void studentInBindingThrowsWhenBindingMissingOrAtNull()
     {
         when(mapper.selectBindingWithClass(999L)).thenReturn(null);
-        assertThrows(ServiceException.class, () -> service.studentInBinding(999L, 9001L, EVENT_AT));
+        ServiceException missing = assertThrows(ServiceException.class,
+                () -> service.studentInBinding(999L, 9001L, EVENT_AT));
+        assertEquals(Integer.valueOf(404), missing.getCode());
         assertThrows(ServiceException.class, () -> service.studentInBinding(null, 9001L, EVENT_AT));
         assertThrows(ServiceException.class, () -> service.studentInBinding(100L, 9001L, null));
     }

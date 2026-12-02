@@ -175,7 +175,7 @@ public class EduMembershipTimelineServiceImpl implements EduMembershipTimelineSe
     private Map<String, Object> requireBinding(Long bindingId) {
         if (bindingId == null) throw new ServiceException("课程绑定编号不能为空");
         Map<String, Object> binding = mapper.selectBindingWithClass(bindingId);
-        if (binding == null) throw new ServiceException("课程绑定不存在");
+        if (binding == null) throw new ServiceException("课程绑定不存在", 404);
         return binding;
     }
 

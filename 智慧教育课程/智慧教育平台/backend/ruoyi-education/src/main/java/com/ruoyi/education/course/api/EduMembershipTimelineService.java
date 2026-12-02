@@ -42,7 +42,7 @@ import java.util.List;
  *
  * <h2>异常语义</h2>
  * <ul>
- *   <li>绑定不存在 → {@link com.ruoyi.common.exception.ServiceException}（沿用现有契约语义）；</li>
+ *   <li>绑定不存在 → {@link com.ruoyi.common.exception.ServiceException}，错误码 {@code 404}；</li>
  *   <li>绑定存在但不满足条件、无成员段 → 不抛异常：
  *       {@link #studentInBinding} 返回 active=false 快照，其余方法返回空列表。</li>
  *   <li>跨行重叠成员段（同一业务主键在多行覆盖 at）→ ServiceException，消费方按授权不可用处理；</li>
