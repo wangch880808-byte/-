@@ -33,7 +33,8 @@ router.beforeEach(async (to, from) => {
     if (!current()) return
 
     const home = '/' + session.role
-    if (to.meta.public) return redirect(home)
+    // Public pages can opt into staying (e.g. the classroom projection view).
+    if (to.meta.public) return to.meta.publicStay ? true : redirect(home)
     if ((to.meta.workspaceRole || to.params.role) !== session.role) return redirect(home)
     if (to.name === 'admin-forbidden') return true
     if (to.meta.adminPlaceholder && session.role !== 'admin') return redirect(home)

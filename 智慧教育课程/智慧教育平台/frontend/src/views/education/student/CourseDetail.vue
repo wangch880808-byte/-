@@ -50,8 +50,14 @@
             <student-discussion :key="bindingId" :context-binding-id="bindingId" />
           </group3-course-section>
         </el-tab-pane>
-        <el-tab-pane label="同步课堂" name="classroom">
-          <el-empty :description="placeholder('classroom')" :image-size="80" />
+        <el-tab-pane label="同步课堂" name="classroom" lazy>
+          <student-classroom v-if="bindingId" :key="'classroom-' + bindingId" :context-binding-id="bindingId" />
+          <el-card v-else shadow="never">
+            <el-empty
+              description="未找到本课教学班绑定。请先在顶部课程上下文中选择课程与教学班，或确认你已在该班名单中。"
+              :image-size="80"
+            />
+          </el-card>
         </el-tab-pane>
         <el-tab-pane label="课后学习" name="homework">
           <el-empty :description="placeholder('homework')" :image-size="80" />
@@ -68,10 +74,12 @@ import { getCourse } from '@/api/education/course'
 import { eduErrorText } from '@/api/education/http'
 import CourseOutline from '@/components/education/CourseOutline.vue'
 import Group3CourseSection from '../group3/Group3CourseSection.vue'
+import { context } from '@/education/context'
 
 const StudentMaterials = defineAsyncComponent(() => import('../group3/StudentMaterials.vue'))
 const StudentPrestudy = defineAsyncComponent(() => import('../group3/StudentPrestudy.vue'))
 const StudentDiscussion = defineAsyncComponent(() => import('../group3/StudentDiscussion.vue'))
+const StudentClassroom = defineAsyncComponent(() => import('../group4/StudentClassroom.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -92,8 +100,26 @@ const activeTab = computed({
   }
 })
 
+const bindingId = computed(() => {
+  const courseSpaceId = String(course.value.id || '')
+  const selected = context.current
+  const sameCourse = selected?.courseSpaceId && String(selected.courseSpaceId) === courseSpaceId
+  const fromContextList = (context.courses || []).find(
+    item => String(item.courseSpaceId || item.id || '') === courseSpaceId && item.bindingId
+  )
+  const fromClasses = (course.value.classes || []).find(item => item.bindingId) || course.value.classes?.[0]
+  return String(
+    (sameCourse ? selected.bindingId : '') ||
+    route.query.bindingId ||
+    course.value.bindingId ||
+    fromContextList?.bindingId ||
+    fromClasses?.bindingId ||
+    fromClasses?.id ||
+    ''
+  )
+})
+
 const PLACEHOLDER = {
-  classroom: '该功能尚未开放。',
   homework: '该功能尚未开放。'
 }
 

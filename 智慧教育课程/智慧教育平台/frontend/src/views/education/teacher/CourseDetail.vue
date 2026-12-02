@@ -83,6 +83,12 @@
             <teacher-prepare :key="bindingId" :context-binding-id="bindingId" />
           </group3-course-section>
         </el-tab-pane>
+        <el-tab-pane label="课堂教学" name="classroom" lazy>
+          <teacher-classroom v-if="bindingId" :key="bindingId" :context-binding-id="bindingId" />
+          <el-card v-else shadow="never">
+            <el-empty description="请先在顶部选择课程与教学班" :image-size="80" />
+          </el-card>
+        </el-tab-pane>
         <el-tab-pane label="作业" name="homework">
           <el-empty :description="placeholder('homework')" :image-size="80" />
         </el-tab-pane>
@@ -107,9 +113,11 @@ import CourseClasses from './CourseClasses.vue'
 import CourseTeam from './CourseTeam.vue'
 import CourseLog from './CourseLog.vue'
 import Group3CourseSection from '../group3/Group3CourseSection.vue'
+import { context } from '@/education/context'
 
 const TeacherStudio = defineAsyncComponent(() => import('../group3/TeacherStudio.vue'))
 const TeacherPrepare = defineAsyncComponent(() => import('../group3/TeacherPrepare.vue'))
+const TeacherClassroom = defineAsyncComponent(() => import('../group4/TeacherClassroom.vue'))
 
 const { proxy } = getCurrentInstance()
 const route = useRoute()
@@ -122,7 +130,7 @@ const errorText = ref('')
 const fatal = ref(false)
 const fatalText = ref('')
 const course = ref({})
-const tabs = ['outline', 'classes', 'team', 'log', 'material', 'prepare', 'homework', 'stat']
+const tabs = ['outline', 'classes', 'team', 'log', 'material', 'prepare', 'classroom', 'homework', 'stat']
 const activeTab = computed({
   get() {
     const tab = { studio: 'material', discuss: 'prepare' }[route.query.tab] || route.query.tab
@@ -131,6 +139,21 @@ const activeTab = computed({
   set(tab) { router.replace({ query: { ...route.query, tab } }) }
 })
 const group3Empty = '请先添加有效教学班，并确认你拥有该班的发布权限。'
+
+const bindingId = computed(() => {
+  const courseSpaceId = String(course.value.id || '')
+  const selected = context.current
+  const sameCourse = selected?.courseSpaceId && String(selected.courseSpaceId) === courseSpaceId
+  const fromClasses = (course.value.classes || []).find(item => item.bindingId) || course.value.classes?.[0]
+  return String(
+    (sameCourse ? selected.bindingId : '') ||
+    route.query.bindingId ||
+    course.value.bindingId ||
+    fromClasses?.bindingId ||
+    fromClasses?.id ||
+    ''
+  )
+})
 
 const editOpen = ref(false)
 const publishing = ref(false)
