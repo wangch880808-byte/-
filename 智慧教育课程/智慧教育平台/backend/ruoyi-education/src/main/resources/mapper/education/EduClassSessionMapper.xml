@@ -31,6 +31,39 @@
         limit 1
     </select>
 
+    <resultMap id="SessionStatusRowResult" type="com.ruoyi.education.group4.domain.overview.SessionStatusRow">
+        <result property="bindingId" column="binding_id"/>
+        <result property="sessionId" column="session_id"/>
+        <result property="lessonId" column="lesson_id"/>
+        <result property="status" column="status"/>
+        <result property="startedAt" column="started_at"/>
+        <result property="lessonTitle" column="lesson_title"/>
+    </resultMap>
+
+    <!--
+      总览课堂来源的批量查询：会话区间与查询窗口重叠。
+      口径：started_at < endsAt 且 (ended_at 为空 或 ended_at > startsAt)，左闭右开。
+      返回原始状态（含 ENDED），由调用方统计当前 RUNNING/PAUSED；
+      已结束会话也返回，避免把“有会话但活跃数为 0”误判为“没有数据”。
+    -->
+    <select id="selectSessionsInWindow" resultMap="SessionStatusRowResult">
+        select s.id          as session_id,
+               s.binding_id  as binding_id,
+               s.lesson_id   as lesson_id,
+               s.status      as status,
+               s.started_at  as started_at,
+               l.title       as lesson_title
+        from edu_class_session s
+        left join edu_lesson l on l.id = s.lesson_id
+        where s.binding_id in
+        <foreach collection="bindingIds" item="bindingId" open="(" separator="," close=")">
+            #{bindingId}
+        </foreach>
+          and s.started_at &lt; #{endsAt}
+          and (s.ended_at is null or s.ended_at &gt; #{startsAt})
+        order by s.binding_id, s.started_at, s.id
+    </select>
+
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
         insert into edu_class_session (
             binding_id, lesson_id, plan_id, status,
