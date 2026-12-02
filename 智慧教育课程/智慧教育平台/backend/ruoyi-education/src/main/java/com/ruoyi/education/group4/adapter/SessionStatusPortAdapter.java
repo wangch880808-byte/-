@@ -41,7 +41,8 @@ import com.ruoyi.education.overview.port.SessionStatusPort;
  *
  * <p><b>空结果与失败</b>：返回的 Map 一定包含请求集合中的每个 bindingId（无命中为空列表）；
  * 缺 key 视为契约违约。查询异常不吞掉，继续抛给 {@code OverviewSourceGuard} 映射为
- * UNAVAILABLE，不用空列表冒充“没有课堂”。</p>
+ * UNAVAILABLE，不用空列表冒充“没有课堂”。Mapper 返回 {@code null} 也按失败处理
+ * （抛 {@link IllegalStateException}），只有空列表才表示“窗口内没有数据”。</p>
  */
 @Service
 public class SessionStatusPortAdapter implements SessionStatusPort
@@ -112,7 +113,12 @@ public class SessionStatusPortAdapter implements SessionStatusPort
                 new ArrayList<>(result.keySet()),
                 LocalDateTime.ofInstant(window.startsAt(), ZoneOffset.UTC),
                 LocalDateTime.ofInstant(window.endsAt(), ZoneOffset.UTC));
-        if (rows == null || rows.isEmpty())
+        if (rows == null)
+        {
+            // 空列表才是「窗口内没有课堂」；null 说明查询层没有正常返回，按来源不可用处理。
+            throw new IllegalStateException("课堂查询返回 null，无法判定是否有数据");
+        }
+        if (rows.isEmpty())
         {
             return result;
         }

@@ -257,6 +257,19 @@ class SessionStatusPortAdapterTest
     }
 
     @Test
+    void mapperReturningNullIsUnavailableNotEmptyData()
+    {
+        // 空列表表示「窗口内没有课堂」；null 表示查询层没有正常返回，必须抛给 Guard 记 UNAVAILABLE。
+        EduClassSessionMapper nullMapper = mock(EduClassSessionMapper.class);
+        when(nullMapper.selectSessionsInWindow(anyCollection(), any(), any())).thenReturn(null);
+        SessionStatusPortAdapter nullAdapter =
+                new SessionStatusPortAdapter(nullMapper, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        assertThrows(IllegalStateException.class, () -> nullAdapter.findSessions(List.of(100L, 200L),
+                window("2026-12-02T00:00:00Z", "2026-12-02T01:00:00Z")));
+    }
+
+    @Test
     void mapperFailurePropagatesInsteadOfReturningEmptyLists()
     {
         EduClassSessionMapper failing = mock(EduClassSessionMapper.class);
