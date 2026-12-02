@@ -110,7 +110,8 @@
 | 输入/情况 | 当前映射 | 层级 |
 | --- | --- | --- |
 | 真实计数 0 | `OK` + `value=0` | 聚合消费层 |
-| 顶层结果 null/空 Collection/空 Map（SourceGuard 默认） | `NO_DATA` | `#23` SourceGuard |
+| 顶层来源结果 null | `UNAVAILABLE`，value 为 null，不调用 emptyPredicate | SourceGuard 共用判定 |
+| 非 null 空 Collection/空 Map（SourceGuard 默认） | `NO_DATA` | SourceGuard；显式谓词为 false 时保留 OK，交消费层判断 |
 | 请求 key 缺失 | `UNAVAILABLE` | 聚合消费层契约违约 |
 | Map 对应 value 为 null | `UNAVAILABLE` | 聚合消费层契约违约 |
 | 列表含 null 元素 | `UNAVAILABLE` | `#24` 聚合消费层新增校验 |
