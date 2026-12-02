@@ -137,11 +137,24 @@ class CourseAccessPortImplTest
     }
 
     @Test
-    void missingBindingFailureIsNotSwallowed()
+    void missingBindingReturnsNullSoUpperLayerCanMap404()
     {
+        // 契约过渡期：先按消息识别；code=404 生效后按 code 识别，两条都要成立。
         when(timeline.studentInBinding(eq(99L), any(), any()))
                 .thenThrow(new ServiceException("课程绑定不存在"));
-        assertThrows(ServiceException.class, () -> port.getBindingContext(99L));
+        assertNull(port.getBindingContext(99L));
+
+        when(timeline.studentInBinding(eq(98L), any(), any()))
+                .thenThrow(new ServiceException("课程绑定不存在", 404));
+        assertNull(port.getBindingContext(98L));
+    }
+
+    @Test
+    void otherDataExceptionStillPropagates()
+    {
+        when(timeline.studentInBinding(eq(97L), any(), any()))
+                .thenThrow(new ServiceException("时点列返回无法识别的非空值", 500));
+        assertThrows(ServiceException.class, () -> port.getBindingContext(97L));
     }
 
     @Test

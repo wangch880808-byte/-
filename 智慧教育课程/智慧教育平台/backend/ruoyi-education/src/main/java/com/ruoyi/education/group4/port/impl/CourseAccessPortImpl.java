@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.education.course.api.EduMembershipTimelineService;
 import com.ruoyi.education.course.api.EduStudentBindingAccess;
 import com.ruoyi.education.course.api.EduStudentMemberSegment;
@@ -79,7 +80,20 @@ public class CourseAccessPortImpl implements CourseAccessPort
     public BindingContext getBindingContext(Long bindingId)
     {
         // 只取上下文：userId 传 null，契约仍返回 bindingId / teachingClassId / courseSpaceId。
-        EduStudentBindingAccess access = timeline.studentInBinding(bindingId, null, clock.instant());
+        EduStudentBindingAccess access;
+        try
+        {
+            access = timeline.studentInBinding(bindingId, null, clock.instant());
+        }
+        catch (ServiceException ex)
+        {
+            if (isBindingMissing(ex))
+            {
+                // 绑定不存在交给上层转 404；其余数据异常继续按「来源不可用」抛出。
+                return null;
+            }
+            throw ex;
+        }
         if (access == null)
         {
             return null;
@@ -105,5 +119,23 @@ public class CourseAccessPortImpl implements CourseAccessPort
             members.add(new BindingMember(segment.userId(), segment.teachingClassId(), segment.memberId()));
         }
         return members;
+    }
+
+    /**
+     * 区分「绑定不存在」与其它数据异常。
+     *
+     * <p>第 2 组会在契约里把绑定不存在定为 code=404；上线前先用消息兜底，
+     * code 生效后消息判断可以删掉。</p>
+     *
+     * @param ex 上游抛出的业务异常
+     * @return 是否属于绑定不存在
+     */
+    private static boolean isBindingMissing(ServiceException ex)
+    {
+        if (Integer.valueOf(404).equals(ex.getCode()))
+        {
+            return true;
+        }
+        return "课程绑定不存在".equals(ex.getMessage());
     }
 }
