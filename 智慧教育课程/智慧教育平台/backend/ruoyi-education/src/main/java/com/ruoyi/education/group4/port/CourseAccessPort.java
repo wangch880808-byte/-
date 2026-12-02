@@ -36,7 +36,8 @@ public interface CourseAccessPort
      * 取绑定上下文（教学班、课程空间）。
      *
      * @param bindingId 绑定 ID
-     * @return 绑定上下文；绑定不存在时由上游契约抛 ServiceException
+     * @return 绑定上下文
+     * @throws com.ruoyi.common.exception.ServiceException 绑定不存在（code=404）或来源数据异常
      */
     BindingContext getBindingContext(Long bindingId);
 

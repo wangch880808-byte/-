@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.ruoyi.common.constant.HttpStatus;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.education.course.api.EduMembershipTimelineService;
 import com.ruoyi.education.course.api.EduStudentBindingAccess;
@@ -64,7 +65,15 @@ public class CourseAccessPortImpl implements CourseAccessPort
     public boolean isTeacherOfBinding(Long userId, Long bindingId)
     {
         Instant now = clock.instant();
-        EduTeacherBindingAccess access = timeline.teacherInBinding(bindingId, userId, now);
+        EduTeacherBindingAccess access;
+        try
+        {
+            access = timeline.teacherInBinding(bindingId, userId, now);
+        }
+        catch (ServiceException ex)
+        {
+            throw normalizeMissingBinding(ex);
+        }
         return access != null && access.bindingActive() && access.currentTeacher() && access.classOpen();
     }
 
@@ -72,7 +81,15 @@ public class CourseAccessPortImpl implements CourseAccessPort
     public boolean isActiveStudentOfBinding(Long userId, Long bindingId)
     {
         Instant now = clock.instant();
-        EduStudentBindingAccess access = timeline.studentInBinding(bindingId, userId, now);
+        EduStudentBindingAccess access;
+        try
+        {
+            access = timeline.studentInBinding(bindingId, userId, now);
+        }
+        catch (ServiceException ex)
+        {
+            throw normalizeMissingBinding(ex);
+        }
         return access != null && access.bindingActive() && access.active() && access.classOpen();
     }
 
@@ -87,12 +104,8 @@ public class CourseAccessPortImpl implements CourseAccessPort
         }
         catch (ServiceException ex)
         {
-            if (isBindingMissing(ex))
-            {
-                // 绑定不存在交给上层转 404；其余数据异常继续按「来源不可用」抛出。
-                return null;
-            }
-            throw ex;
+            // 绑定不存在统一转 404；其余数据异常继续按「来源不可用」抛出。
+            throw normalizeMissingBinding(ex);
         }
         if (access == null)
         {
@@ -137,5 +150,16 @@ public class CourseAccessPortImpl implements CourseAccessPort
             return true;
         }
         return "课程绑定不存在".equals(ex.getMessage());
+    }
+
+    /**
+     * 把「绑定不存在」统一成 404，其它异常原样返回。
+     *
+     * @param ex 上游异常
+     * @return 需要继续抛出的异常
+     */
+    private static ServiceException normalizeMissingBinding(ServiceException ex)
+    {
+        return isBindingMissing(ex) ? new ServiceException("课程绑定不存在", HttpStatus.NOT_FOUND) : ex;
     }
 }

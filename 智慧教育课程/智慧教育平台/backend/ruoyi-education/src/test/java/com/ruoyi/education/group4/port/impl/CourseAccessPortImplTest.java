@@ -137,16 +137,30 @@ class CourseAccessPortImplTest
     }
 
     @Test
-    void missingBindingReturnsNullSoUpperLayerCanMap404()
+    void missingBindingIsNormalizedTo404()
     {
-        // 契约过渡期：先按消息识别；code=404 生效后按 code 识别，两条都要成立。
+        // 契约过渡期：消息与 code 两种形态都要识别成 404。
         when(timeline.studentInBinding(eq(99L), any(), any()))
                 .thenThrow(new ServiceException("课程绑定不存在"));
-        assertNull(port.getBindingContext(99L));
+        ServiceException byMessage = assertThrows(ServiceException.class, () -> port.getBindingContext(99L));
+        assertEquals(404, byMessage.getCode());
 
         when(timeline.studentInBinding(eq(98L), any(), any()))
                 .thenThrow(new ServiceException("课程绑定不存在", 404));
-        assertNull(port.getBindingContext(98L));
+        ServiceException byCode = assertThrows(ServiceException.class, () -> port.getBindingContext(98L));
+        assertEquals(404, byCode.getCode());
+
+        // 教师/学生校验同样把「绑定不存在」转 404，而不是当成 false。
+        when(timeline.teacherInBinding(eq(96L), any(), any()))
+                .thenThrow(new ServiceException("课程绑定不存在"));
+        ServiceException teacherCheck = assertThrows(ServiceException.class, () -> port.isTeacherOfBinding(40L, 96L));
+        assertEquals(404, teacherCheck.getCode());
+
+        when(timeline.studentInBinding(eq(95L), any(), any()))
+                .thenThrow(new ServiceException("课程绑定不存在"));
+        ServiceException studentCheck = assertThrows(ServiceException.class,
+                () -> port.isActiveStudentOfBinding(40L, 95L));
+        assertEquals(404, studentCheck.getCode());
     }
 
     @Test
