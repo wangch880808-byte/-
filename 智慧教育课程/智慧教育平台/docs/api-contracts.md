@@ -43,6 +43,19 @@ HTTP 业务入口建议集中在 `/education` 命名空间，权限标识可按 
 - 失败关闭：同一学生在同一教学班有多条覆盖 at 的入班记录（跨行重叠），三个查询一律抛异常，不猜测取一条；时点列返回无法识别的非空值（如非时间类型）抛异常，与真正的数据库 NULL（无上界）严格区分。
 - 追加式增补：`EduCourseAccessService` 现有方法与语义不变。定义见 `backend/ruoyi-education/src/main/java/com/ruoyi/education/course/api/EduMembershipTimelineService.java`。
 
+## 课堂资源与题目快照契约（ClassroomResourceProvider）
+
+2026-12-02 增补，第三组提供给第四组课堂模块，替代 `ResourceAccessPortImpl` 对 `edu_resource_class_release`、`edu_resource_page`、`edu_question_version` 的直查。接口位于 `com.ruoyi.education.group3.contract.ClassroomResourceProvider`，本地实现为 `Group3ClassroomResourceProvider`。
+
+- `validateRelease(bindingId, releaseId, resourceVersionId, pageNo)`：返回 `ReleaseValidation{valid, reason}`；`reason` 取 `NOT_FOUND / NOT_BOUND / WINDOW_CLOSED / REVOKED / PAGE_OUT_OF_RANGE`，合法时为 `valid=true, reason=null`。校验顺序为记录存在、绑定与版本匹配、未撤回且处于 `opens_at <= now < closes_at`、页码存在；`pageNo` 为空时只校验版本。
+- `anonymousPreviewUrl(bindingId, releaseId, resourceVersionId, sessionId, pageNo)`：返回相对路径，任一必填参数为空返回 `null`。
+- `countPages(resourceVersionId)`：返回资源版本总页数。
+- `questionPublicSnapshot(questionVersionId)`：返回 `questionId`、`questionVersionId`、`questionKind`、`stem`、`options`（数组）、`maxScore`，不含答案与解析。
+- `questionTeacherSnapshot(questionVersionId)`：在公开快照基础上增加 `answer`、`explanation`。
+
+匿名预览地址为 `GET /education/group3/public/previews/{releaseId}/{pageNo}?bindingId=&resourceVersionId=&sessionId=&exp=&sig=`，标注 `@Anonymous`，不依赖登录态。签名原文固定为 `releaseId|resourceVersionId|bindingId|sessionId|pageNo|exp`（空值写空串），`sig = HMAC-SHA256(secret, 原文)` 小写十六进制；`exp` 为 epoch 秒，默认有效期 120 秒。服务端每次请求依次校验签名、有效期、发布状态与页码；错误约定：签名或过期 401、发布撤回/窗口关闭 410、页码越界 404；成功返回 `image/png` 且 `Cache-Control: no-store`。`PAUSED` 期间继续可用，`ENDED` 后由消费方停止下发新链接，旧链接最迟在 TTL 结束失效。签名密钥配置 `education.preview.sign-secret`，留空回退 `ruoyi.token.secret`。
+
+
 ## 身份、字段与时间
 
 - 操作者与学生身份由服务端可信认证上下文取得，不能通过传入 `studentId` 或角色参数冒充。课程、教学班、资源与任务间的关联须一并核对。

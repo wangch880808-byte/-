@@ -225,6 +225,26 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         ORDER BY page_no
     </select>
 
+    <select id="selectReleaseCheck" resultType="java.util.LinkedHashMap">
+        SELECT rel.id AS releaseId,
+               CASE
+                   WHEN rel.binding_id &lt;&gt; #{bindingId}
+                        OR rel.resource_version_id &lt;&gt; #{resourceVersionId} THEN 'NOT_BOUND'
+                   WHEN rel.ended_at IS NOT NULL THEN 'REVOKED'
+                   WHEN rel.opens_at &gt; utc_timestamp(3)
+                        OR (rel.closes_at IS NOT NULL AND rel.closes_at &lt;= utc_timestamp(3)) THEN 'WINDOW_CLOSED'
+                   ELSE 'VALID'
+               END AS state
+        FROM edu_resource_class_release rel
+        WHERE rel.id = #{releaseId}
+    </select>
+
+    <select id="countResourcePages" resultType="int">
+        SELECT COUNT(1)
+        FROM edu_resource_page
+        WHERE resource_version_id = #{versionId}
+    </select>
+
     <select id="selectTeacherVersion" resultType="java.util.LinkedHashMap">
         SELECT rv.id AS versionId,
                rv.resource_id AS resourceId,
@@ -1094,6 +1114,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           AND ct.user_id = #{userId}
           AND ct.valid_to IS NULL
           AND ct.can_publish = 1
+    </select>
+
+    <select id="selectQuestionSnapshotRow" resultType="java.util.LinkedHashMap">
+        SELECT qv.id AS versionId,
+               qv.question_id AS questionId,
+               qv.question_kind AS questionKind,
+               qv.stem,
+               qv.options_json AS optionsJson,
+               qv.answer_json AS answerJson,
+               qv.explanation,
+               qv.max_score AS maxScore
+        FROM edu_question_version qv
+        WHERE qv.id = #{versionId}
     </select>
 
     <insert id="insertQuestion" parameterType="map" useGeneratedKeys="true" keyProperty="id">

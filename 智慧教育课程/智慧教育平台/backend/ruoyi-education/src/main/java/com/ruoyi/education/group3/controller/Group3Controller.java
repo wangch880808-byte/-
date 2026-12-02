@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import com.ruoyi.common.annotation.Anonymous;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.R;
 import com.ruoyi.common.enums.BusinessType;
@@ -38,6 +39,7 @@ import com.ruoyi.education.group3.contract.PreviewTaskProvider;
 import com.ruoyi.education.group3.contract.PublishedResourceProvider;
 import com.ruoyi.education.group3.mapper.Group3Mapper;
 import com.ruoyi.education.group3.service.Group3AccessService;
+import com.ruoyi.education.group3.service.Group3ClassroomResourceProvider;
 import com.ruoyi.education.group3.service.Group3DiscussionService;
 import com.ruoyi.education.group3.service.Group3LearningAnalyticsService;
 import com.ruoyi.education.group3.service.Group3PrepareService;
@@ -69,6 +71,7 @@ public class Group3Controller
     private final Group3PublicLibraryService publicLibraryService;
     private final Group3StageIdeologyService stageIdeologyService;
     private final Group3LearningAnalyticsService learningAnalyticsService;
+    private final Group3ClassroomResourceProvider classroomResourceProvider;
 
     public Group3Controller(
             Group3AccessService accessService,
@@ -85,7 +88,8 @@ public class Group3Controller
             EduOutlineService outline,
             Group3PublicLibraryService publicLibraryService,
             Group3StageIdeologyService stageIdeologyService,
-            Group3LearningAnalyticsService learningAnalyticsService)
+            Group3LearningAnalyticsService learningAnalyticsService,
+            Group3ClassroomResourceProvider classroomResourceProvider)
     {
         this.accessService = accessService;
         this.resourceService = resourceService;
@@ -102,6 +106,7 @@ public class Group3Controller
         this.publicLibraryService = publicLibraryService;
         this.stageIdeologyService = stageIdeologyService;
         this.learningAnalyticsService = learningAnalyticsService;
+        this.classroomResourceProvider = classroomResourceProvider;
     }
 
     @GetMapping("/contexts")
@@ -199,6 +204,40 @@ public class Group3Controller
                         ContentDisposition.inline().filename("page-" + pageNo + ".png",
                                 StandardCharsets.UTF_8).build().toString())
                 .body(new FileSystemResource(path));
+    }
+
+    /**
+     * 课堂投影匿名预览：签名有效期内可免登录取页图，供教室大屏直接加载。
+     * 暂停期继续可用，课堂结束后由调用方停止下发新链接，旧链接最迟在有效期内失效。
+     */
+    @Anonymous
+    @GetMapping("/public/previews/{releaseId}/{pageNo}")
+    public ResponseEntity<Resource> anonymousPreview(
+            @PathVariable Long releaseId,
+            @PathVariable int pageNo,
+            @RequestParam Long bindingId,
+            @RequestParam Long resourceVersionId,
+            @RequestParam Long sessionId,
+            @RequestParam long exp,
+            @RequestParam String sig)
+    {
+        try
+        {
+            Path path = classroomResourceProvider.anonymousPreviewPath(
+                    bindingId, releaseId, resourceVersionId, sessionId, pageNo, exp, sig);
+            return ResponseEntity.ok()
+                    .cacheControl(org.springframework.http.CacheControl.noStore())
+                    .contentType(MediaType.IMAGE_PNG)
+                    .header(HttpHeaders.CONTENT_DISPOSITION,
+                            ContentDisposition.inline().filename("page-" + pageNo + ".png",
+                                    StandardCharsets.UTF_8).build().toString())
+                    .body(new FileSystemResource(path));
+        }
+        catch (ServiceException error)
+        {
+            HttpStatus status = HttpStatus.resolve(error.getCode() == null ? 400 : error.getCode());
+            return ResponseEntity.status(status == null ? HttpStatus.BAD_REQUEST : status).build();
+        }
     }
 
     /** 在线播放通道：仅做可见性校验，不受下载开关限制，供视频资料与任务点使用。 */

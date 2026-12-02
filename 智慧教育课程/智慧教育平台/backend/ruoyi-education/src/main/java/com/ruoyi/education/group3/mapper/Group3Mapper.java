@@ -42,6 +42,15 @@ public interface Group3Mapper
 
     List<Map<String, Object>> selectResourcePages(@Param("versionId") Long versionId);
 
+    /** 课堂发布校验：返回 NOT_FOUND 之外的状态（NOT_BOUND/REVOKED/WINDOW_CLOSED/VALID）。 */
+    Map<String, Object> selectReleaseCheck(
+            @Param("bindingId") Long bindingId,
+            @Param("releaseId") Long releaseId,
+            @Param("resourceVersionId") Long resourceVersionId);
+
+    /** 资源版本总页数。 */
+    int countResourcePages(@Param("versionId") Long versionId);
+
     Map<String, Object> selectTeacherVersion(
             @Param("versionId") Long versionId,
             @Param("courseSpaceId") Long courseSpaceId);
@@ -201,6 +210,9 @@ public interface Group3Mapper
             @Param("bindingId") Long bindingId,
             @Param("versionId") Long versionId,
             @Param("userId") Long userId);
+
+    /** 课堂题目快照：按版本 ID 直接读取，不做教师绑定过滤。 */
+    Map<String, Object> selectQuestionSnapshotRow(@Param("versionId") Long versionId);
 
     int insertQuestion(Map<String, Object> row);
 

@@ -98,6 +98,14 @@ token:
   # 令牌有效期（默认30分钟）
   expireTime: 30
 
+# 课堂投影签名预览
+education:
+  preview:
+    # 签名密钥，留空时回退 ruoyi.token.secret
+    sign-secret: ${EDU_PREVIEW_SIGN_SECRET:}
+    # 签名链接有效期（秒）
+    ttl-seconds: 120
+
 # MyBatis配置
 mybatis:
   # 搜索指定包别名

@@ -18,7 +18,7 @@
 | 学生端 | `StudentMaterials.vue`、`StudentPrestudy.vue`、`StudentDiscussion.vue` | 课程资料（文件夹层级导航）、课前学习/整卷作答、课堂讨论；环节卡片展示思政元素，详情只读展示融入说明；均通过服务端按班级、时间窗和角色过滤 |
 | 学生学习看板 | `StudentProgressBoard.vue`、`/education/group3/student/dashboard`、`/education/group3/student/answer-review` | 汇总视频任务点、预习提交与计分讨论的完成状态；提示新发布/即将截止/逾期任务；解析公布后提供作答回看、错题本与知识点归集；支持个人笔记读取与保存 |
 | 公共教学资源库 | 教师端课程建设中的 `PublicLibrary.vue`、`/education/group3/public/*` | 分类浏览、文件或外链详情、分页预览、收藏、我的提交，并可把公共资源加入当前课程资料；使用独立的 `edu_public_resource_*` 表，不复用课程私有资源表。`kind=IDEOLOGY` 另作课程思政素材库，与教学资源库互相隔离 |
-| 外部契约 | `PublishedResourceProvider`、`PreviewTaskProvider`、`PreviewSubmissionHandler`、`LearningAnalyticsProvider` | 供课堂、作业、统计/AI 等下游组读取已发布资源、预习任务与学情数据；提交持久化默认走本地实现，可由 `@Primary` 实现替换 |
+| 外部契约 | `PublishedResourceProvider`、`PreviewTaskProvider`、`PreviewSubmissionHandler`、`LearningAnalyticsProvider`、`ClassroomResourceProvider` | 供课堂、作业、统计/AI 等下游组读取已发布资源、预习任务与学情数据；`ClassroomResourceProvider` 向第四组课堂模块提供发布校验、匿名签名预览地址与题目快照；提交持久化默认走本地实现，可由 `@Primary` 实现替换 |
 | 学情数据契约 | `LearningAnalyticsProvider`、`Group3LearningAnalyticsService`、`/education/group3/contracts/learning-analytics/{bindingId}` | 面向统计/AI 组提供全班任务完成率、逐题作答记录、讨论参与度；仅本班具备发布权限的任课教师可读，解析公布前不返回答案/解析 |
 
 第三组用第一组的身份入口与有效角色判定，通过第二组的课程、教学班和任课契约校验每个绑定。教师需要对教学班有发布权限，批量导出及讨论评分另需对应权限。课程建设中的章节、知识点写入复用第二组的大纲服务，课程负责人操作后，两处课程页面读取同一份数据。
@@ -55,6 +55,7 @@
 | 环节思政读取 | `GET /ideology/stage-points` | 参数 `bindingId`；可选 `stageKind` + `stageId`，省略时返回本班全部环节的融入点，供时间轴批量渲染；教师、学生均可读，按各自绑定校验 |
 | 环节思政保存 | `PUT /ideology/stage-points` | 请求体 `{bindingId, stageKind, stageId, points:[{categoryId, note}]}`；教师整体覆盖该环节的融入点，`stageKind` 取 `RESOURCE/QUIZ/DISCUSSION`，保存操作写入操作日志 |
 | 课堂完成度 | `GET /analytics/class-completion` | 参数 `bindingId`；返回在班学生数与每个可统计环节的完成学生 ID，前端按堂课求交集统计“全员完成”人数 |
+| 课堂投影匿名预览 | `GET /public/previews/{releaseId}/{pageNo}` | 参数 `bindingId`、`resourceVersionId`、`sessionId`、`exp`、`sig`；`@Anonymous` 免登录，校验签名、有效期、发布窗口与页码后返回 `image/png`；错误签名或过期 401、发布撤回/窗口关闭 410、页码越界 404 |
 
 题目创建接口 `POST /questions` 支持可选的 `folderId`，题目名称留空时自动取题干前 30 字；题库列表返回 `folderId`、`shareId`、`shareStatus`，并附带 `usageCount`（被预习/作业任务引用的数量）、`answerCount`、`correctCount` 与 `accuracy`（客观题正确率），供前端区分根目录、文件夹内与已共享题目并展示统计。
 
@@ -80,6 +81,8 @@
 - 课程思政素材库：公共资源分类 `kind='IDEOLOGY'` 预置 6 个主题与 8 条种子素材；教学资源库列表与收藏/我的上传固定排除 `IDEOLOGY`，思政素材通过 `categoryKind=IDEOLOGY` 单独读取，允许教师直接上传、暂不审核。
 - 环节思政融入点：`edu_stage_ideology` 按 `(binding_id, stage_kind, stage_id, category_id)` 唯一，`category_id` 引用 `kind='IDEOLOGY'` 的分类作为思政元素，`note` 为融入说明；教师保存为整体覆盖，学生只读。资料环节的 `stage_id` 取资源 ID，习题取作业 ID，讨论取话题 ID。
 - 课堂全员完成：`GET /analytics/class-completion` 只返回可统计环节（开启任务点的已发布资料、已发布必做预习任务、计分讨论）及完成学生 ID；前端按时间轴日期分组后对学生集合取交集，未开放环节不计入分母。
+- 课堂投影签名：`ClassroomResourceProvider.anonymousPreviewUrl` 生成 `/education/group3/public/previews/{releaseId}/{pageNo}` 相对地址，签名原文为 `releaseId|resourceVersionId|bindingId|sessionId|pageNo|exp`，`sig` 为 HMAC-SHA256 小写十六进制；`exp` 为 epoch 秒，默认有效期 120 秒。暂停（PAUSED）期间继续可投影，课堂结束（ENDED）后由第四组停止下发新链接，旧链接最迟在有效期结束失效。密钥取 `education.preview.sign-secret`，留空回退 `ruoyi.token.secret`。
+- 题目快照：公开版含 `questionId`、`questionVersionId`、`questionKind`、`stem`、`options`、`maxScore`；教师版在此基础上增加 `answer`、`explanation`。判分按选项值而非下标，兼容服务端选项顺序变化。
 - 时间：Java 侧 `Group3Time` 以 UTC 墙钟写入，SQL 侧以 `UTC_TIMESTAMP(3)` 判断开放窗口；JDBC 连接按 `运行说明.md` 的示例配置。
 - 文件存储：`${ruoyi.profile}/education`，支持的文件类型见 `Group3FileStorageService`；转换在独立异步线程池执行，状态为 PENDING/READY/FAILED。
 - 学习进度：看板只统计视频任务点、预习提交和开启评分的讨论话题；未开放任务不计完成率。作答回看严格按 `answer_opens_at` 过滤，简答题只展示参考答案，不自动判分。
@@ -96,3 +99,5 @@
 本轮通过真实接口补充验证了题目资源库的发布、重复发布跳过、引入、重复引入跳过、撤回与按学院筛选，题库批量发布，章节与知识点详情及正文保存回读，以及学生笔记读写。整卷发布沿用既有预习任务接口，通过 `questionVersionIds` 一次提交多题。
 
 课程思政相关接口已用教师、学生账号验证：教师可保存并读回资料、习题、讨论三类环节的融入点，学生只能读取本班数据，保存请求返回 403，非法环节返回 404；教学资源库列表不再出现思政素材，思政分类下可正常浏览与上传。课堂完成度接口已验证教师可读、学生返回 403，并核对 3 名在班学生、3 个习题环节下的全员完成人数。
+
+课堂资源契约已用真实发布数据验证：有效签名返回 `200 image/png`，错误签名返回 401，发布窗口已关闭返回 410；题目快照查询字段与 `edu_question_version` 表一致，单元测试覆盖签名篡改、过期、五种发布校验原因与教师版字段裁剪。
