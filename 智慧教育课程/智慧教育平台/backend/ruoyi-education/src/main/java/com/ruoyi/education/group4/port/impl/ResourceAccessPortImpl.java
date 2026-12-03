@@ -1,97 +1,103 @@
 package com.ruoyi.education.group4.port.impl;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
-import com.alibaba.fastjson2.JSON;
-import com.ruoyi.common.constant.HttpStatus;
 import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.education.group3.contract.ClassroomResourceProvider;
+import com.ruoyi.education.group3.contract.ClassroomResourceProvider.ReleaseValidation;
 import com.ruoyi.education.group4.constant.EducationHttpStatus;
-import com.ruoyi.education.group4.mapper.Group4SupportMapper;
 import com.ruoyi.education.group4.port.ResourceAccessPort;
 
 /**
- * 资源访问端口：发布校验与题目快照直查表；页预览复用 Group3 路径。
+ * 资源访问端口：发布校验、匿名投影地址与题目快照都委托第 3 组的
+ * {@link ClassroomResourceProvider}，课堂侧不再直查资源/题目表。
  */
 @Service
 public class ResourceAccessPortImpl implements ResourceAccessPort
 {
-    private final Group4SupportMapper supportMapper;
+    private static final String REASON_NOT_FOUND = "NOT_FOUND";
 
-    public ResourceAccessPortImpl(Group4SupportMapper supportMapper)
+    private static final String REASON_NOT_BOUND = "NOT_BOUND";
+
+    private static final String REASON_WINDOW_CLOSED = "WINDOW_CLOSED";
+
+    private static final String REASON_REVOKED = "REVOKED";
+
+    private static final String REASON_PAGE_OUT_OF_RANGE = "PAGE_OUT_OF_RANGE";
+
+    private final ClassroomResourceProvider provider;
+
+    public ResourceAccessPortImpl(ClassroomResourceProvider provider)
     {
-        this.supportMapper = supportMapper;
+        this.provider = Objects.requireNonNull(provider, "provider");
     }
 
     @Override
     public void validateRelease(Long bindingId, Long releaseId, Long resourceVersionId, Integer pageNo)
     {
-        if (supportMapper.countValidRelease(bindingId, releaseId, resourceVersionId) == 0)
+        ReleaseValidation validation = provider.validateRelease(bindingId, releaseId, resourceVersionId, pageNo);
+        if (validation != null && validation.valid())
         {
-            throw new ServiceException("资源未发布或版本无效", EducationHttpStatus.UNPROCESSABLE_ENTITY);
+            return;
         }
-        if (pageNo != null && supportMapper.countResourcePage(resourceVersionId, pageNo) == 0)
-        {
-            throw new ServiceException("页码超出资源范围", EducationHttpStatus.UNPROCESSABLE_ENTITY);
-        }
+        String reason = validation == null ? null : validation.reason();
+        throw new ServiceException(message(reason), EducationHttpStatus.UNPROCESSABLE_ENTITY);
     }
 
     @Override
-    public String buildPreviewUrlPath(Long bindingId, Long resourceVersionId, Integer pageNo)
+    public String anonymousPreviewUrl(Long bindingId, Long releaseId, Long resourceVersionId,
+            Long sessionId, Integer pageNo)
     {
-        if (bindingId == null || resourceVersionId == null || pageNo == null)
-        {
-            return null;
-        }
-        return "/education/group3/versions/" + resourceVersionId + "/pages/" + pageNo
-                + "?bindingId=" + bindingId;
+        return provider.anonymousPreviewUrl(bindingId, releaseId, resourceVersionId, sessionId, pageNo);
     }
 
     @Override
     public int countPages(Long resourceVersionId)
     {
-        return supportMapper.countPagesByVersion(resourceVersionId);
+        return provider.countPages(resourceVersionId);
     }
 
     @Override
     public Map<String, Object> getQuestionPublicSnapshot(Long questionVersionId)
     {
-        Map<String, Object> row = supportMapper.selectQuestionVersionRow(questionVersionId);
-        if (row == null || row.isEmpty())
-        {
-            throw new ServiceException("题目版本不存在", HttpStatus.NOT_FOUND);
-        }
-        Map<String, Object> snapshot = new HashMap<>();
-        snapshot.put("questionId", row.get("question_id"));
-        snapshot.put("questionVersionId", row.get("id"));
-        snapshot.put("questionKind", row.get("question_kind"));
-        snapshot.put("stem", row.get("stem"));
-        snapshot.put("options", parseJson(row.get("options_json")));
-        return snapshot;
+        return provider.questionPublicSnapshot(questionVersionId);
     }
 
     @Override
     public Map<String, Object> getQuestionTeacherSnapshot(Long questionVersionId)
     {
-        Map<String, Object> snapshot = new HashMap<>(getQuestionPublicSnapshot(questionVersionId));
-        Map<String, Object> row = supportMapper.selectQuestionVersionRow(questionVersionId);
-        snapshot.put("answer", parseJson(row.get("answer_json")));
-        snapshot.put("explanation", row.get("explanation"));
-        snapshot.put("maxScore", row.get("max_score"));
-        return snapshot;
+        return provider.questionTeacherSnapshot(questionVersionId);
     }
 
-    private Object parseJson(Object raw)
+    /**
+     * 把第 3 组的校验原因翻成课堂页可直接展示的提示。
+     *
+     * @param reason 契约原因码
+     * @return 中文提示
+     */
+    private static String message(String reason)
     {
-        if (raw == null)
+        if (REASON_NOT_FOUND.equals(reason))
         {
-            return null;
+            return "资源发布记录不存在";
         }
-        String text = String.valueOf(raw);
-        if (text.isEmpty())
+        if (REASON_NOT_BOUND.equals(reason))
         {
-            return null;
+            return "资源版本与当前教学班不匹配";
         }
-        return JSON.parse(text);
+        if (REASON_WINDOW_CLOSED.equals(reason))
+        {
+            return "资源发布不在开放时间内";
+        }
+        if (REASON_REVOKED.equals(reason))
+        {
+            return "资源已撤回，无法开课";
+        }
+        if (REASON_PAGE_OUT_OF_RANGE.equals(reason))
+        {
+            return "页码超出资源范围";
+        }
+        return "资源未发布或版本无效";
     }
 }

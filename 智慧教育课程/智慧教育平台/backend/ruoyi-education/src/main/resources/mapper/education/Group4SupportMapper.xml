@@ -2,43 +2,6 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ruoyi.education.group4.mapper.Group4SupportMapper">
 
-    <select id="countValidRelease" resultType="int">
-        select count(1)
-        from edu_resource_class_release r
-        where r.id = #{releaseId}
-          and r.binding_id = #{bindingId}
-          and r.resource_version_id = #{resourceVersionId}
-          and r.ended_at is null
-          and r.opens_at &lt;= utc_timestamp(3)
-          and (r.closes_at is null or r.closes_at &gt; utc_timestamp(3))
-    </select>
-
-    <select id="countResourcePage" resultType="int">
-        select count(1)
-        from edu_resource_page
-        where resource_version_id = #{resourceVersionId}
-          and page_no = #{pageNo}
-    </select>
-
-    <select id="countPagesByVersion" resultType="int">
-        select count(1)
-        from edu_resource_page
-        where resource_version_id = #{resourceVersionId}
-    </select>
-
-    <select id="selectQuestionVersionRow" resultType="map">
-        select qv.id,
-               qv.question_id,
-               qv.question_kind,
-               qv.stem,
-               qv.options_json,
-               qv.answer_json,
-               qv.explanation,
-               qv.max_score
-        from edu_question_version qv
-        where qv.id = #{questionVersionId}
-    </select>
-
     <select id="selectDefaultSlideRelease" resultType="map">
         select r.id as release_id,
                r.resource_version_id,
@@ -75,29 +38,5 @@
           and t.status = 'READY'
         order by t.id
         limit 1
-    </select>
-    <select id="selectPreviewStorageKey" resultType="string">
-        select p.preview_storage_key
-        from edu_resource_page p
-        where p.resource_version_id = #{resourceVersionId}
-          and p.page_no = #{pageNo}
-    </select>
-
-    <select id="countPreviewAccess" resultType="int">
-        select count(1)
-        from edu_resource_class_release r
-        inner join edu_course_class_binding b on b.id = r.binding_id
-        where r.resource_version_id = #{resourceVersionId}
-          and r.ended_at is null
-          and r.opens_at &lt;= utc_timestamp(3)
-          and (r.closes_at is null or r.closes_at &gt; utc_timestamp(3))
-          and (exists (select 1 from edu_class_teacher t
-                        where t.teaching_class_id = b.teaching_class_id
-                          and t.user_id = #{userId}
-                          and t.valid_to is null)
-            or exists (select 1 from edu_class_student s
-                        where s.teaching_class_id = b.teaching_class_id
-                          and s.user_id = #{userId}
-                          and s.left_at is null))
     </select>
 </mapper>

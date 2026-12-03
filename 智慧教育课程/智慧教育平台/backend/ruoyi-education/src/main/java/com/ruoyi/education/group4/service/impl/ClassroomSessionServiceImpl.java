@@ -285,9 +285,16 @@ public class ClassroomSessionServiceImpl implements IClassroomSessionService
             snapshot.setPageNo(projection.getPageNo());
             snapshot.setResourceVersionId(projection.getResourceVersionId());
             snapshot.setStudentCanBrowse(projection.getStudentCanBrowse());
-            if (projection.getResourceVersionId() != null && projection.getPageNo() != null)
+            if (projection.getResourceVersionId() != null && projection.getPageNo() != null
+                    && !SessionStatus.ENDED.name().equals(session.getStatus()))
             {
-                snapshot.setPreviewUrl(resourceAccessPort.buildPreviewUrlPath(session.getBindingId(), projection.getResourceVersionId(), projection.getPageNo()));
+                // 课堂结束后不再下发投影地址；已发出的链接按 120 秒签名过期自然失效。
+                snapshot.setPreviewUrl(resourceAccessPort.anonymousPreviewUrl(
+                        session.getBindingId(),
+                        projection.getReleaseId(),
+                        projection.getResourceVersionId(),
+                        session.getId(),
+                        projection.getPageNo()));
             }
         }
         List<EduActivityInstance> openActivities = activityInstanceMapper.selectSnapshotByBindingId(session.getBindingId());
