@@ -22,9 +22,9 @@ import com.ruoyi.education.overview.exception.OverviewValidationException;
  * 聚合数据源统一调用与失败收敛。
  *
  * <p>把缺适配器、超时、异常、线程中断和执行器拒绝统一映射为
- * {@link OverviewStatus#UNAVAILABLE}；把 null 或空结果映射为
- * {@link OverviewStatus#NO_DATA}。调用方不需要重复写 try/catch，也不会在
- * 失败时误写成 0。</p>
+ * {@link OverviewStatus#UNAVAILABLE}；来源返回 null 同样视为不可用，
+ * 非 null 空结果按空值判定映射为 {@link OverviewStatus#NO_DATA}。
+ * 调用方不需要重复写 try/catch，也不会在失败时误写成 0。</p>
  *
  * <p>设计原因：总览是多个来源的拼装，单个来源失败不能拖垮整个响应；
  * 但也不能把失败伪装成“没有数据”。因此失败项保留在响应中并标记
@@ -85,9 +85,9 @@ public class OverviewSourceGuard
     /**
      * 查询数据源，并按空值判定映射 NO_DATA。
      *
-     * <p>映射规则：supplier 为 null（缺适配器）→ UNAVAILABLE；返回 null →
-     * NO_DATA；emptyPredicate 非 null 时按其判定空值，为 null 时默认检测空
-     * Collection/Map；抛出异常、超时、中断、执行器拒绝 → UNAVAILABLE；
+     * <p>映射规则：supplier 为 null（缺适配器）或返回 null → UNAVAILABLE；
+     * 返回 null 时不调用 emptyPredicate；非 null 结果由 emptyPredicate 判定空值，
+     * 未提供谓词时默认检测空 Collection/Map；抛出异常、超时、中断、执行器拒绝 → UNAVAILABLE；
      * 其余 → OK。失败原因只写日志。</p>
      *
      * @param source          来源领域，不能为空
@@ -174,10 +174,14 @@ public class OverviewSourceGuard
                 }
             }
             T value = task.get(effectiveTimeoutNanos, TimeUnit.NANOSECONDS);
+            if (value == null)
+            {
+                log.warn("总览数据源返回 null: source={}", source);
+                return OverviewSourceResult.unavailable(source, "source returned null");
+            }
             // 显式谓词优先：聚合服务传 value -> false，才能把“键存在但列表为空”
-            // 解释为真实 0，由服务层决定 OK 0 还是 NO_DATA。
-            boolean empty = value == null
-                    || (emptyPredicate == null ? isEmptyResult(value) : emptyPredicate.test(value));
+            // 保留给服务层判断，由其决定 OK 0 还是 NO_DATA。
+            boolean empty = emptyPredicate == null ? isEmptyResult(value) : emptyPredicate.test(value);
             if (empty)
             {
                 // 源可用但没有证据：返回 NO_DATA，由调用方显式表达，不写 0。

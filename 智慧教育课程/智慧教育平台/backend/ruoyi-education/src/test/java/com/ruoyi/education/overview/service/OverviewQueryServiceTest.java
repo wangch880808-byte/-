@@ -24,9 +24,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import com.ruoyi.common.core.domain.model.OrganizationScope;
 import com.ruoyi.common.core.domain.model.OrganizationScopeStatus;
 import com.ruoyi.education.overview.domain.AssignmentTodo;
@@ -1129,6 +1133,104 @@ class OverviewQueryServiceTest
         finally
         {
             blocker.countDown();
+        }
+    }
+
+    private static Stream<Arguments> nullSourceCases()
+    {
+        return Stream.of("teacher", "student", "admin").flatMap(role ->
+                Stream.of("course", "classroom", "assignment", "grade", "notice")
+                        .filter(source -> !(role.equals("student") && source.equals("grade")))
+                        .filter(source -> !(role.equals("admin") && source.equals("notice")))
+                        .map(source -> Arguments.of(role, source)));
+    }
+
+    @ParameterizedTest(name = "{0}: null {1} source")
+    @MethodSource("nullSourceCases")
+    void nullSourceIsUnavailableAndIndependentSourcesStayOk(String role, String source)
+    {
+        CourseScopePort coursePort = mock(CourseScopePort.class);
+        SessionStatusPort sessionPort = mock(SessionStatusPort.class);
+        AssignmentTodoPort assignmentPort = mock(AssignmentTodoPort.class);
+        GradeTodoPort gradePort = mock(GradeTodoPort.class);
+        NoticeSummaryPort noticePort = mock(NoticeSummaryPort.class);
+        CourseScope scope = scope(11L, 100L, 3L);
+        when(coursePort.findTeacherScopes(any())).thenReturn(Map.of(7L, List.of(scope)));
+        when(coursePort.findStudentScopes(any())).thenReturn(Map.of(9L, List.of(scope)));
+        when(coursePort.findOrganizationScopes(any())).thenReturn(List.of(scope));
+        when(sessionPort.findSessions(any(), any()))
+                .thenReturn(Map.of(100L, List.of(session("RUNNING"))));
+        when(assignmentPort.findTeacherTodos(any(), any()))
+                .thenReturn(Map.of(7L, List.of(assignment(3L, 1L))));
+        when(assignmentPort.findStudentTodos(any(), any()))
+                .thenReturn(Map.of(9L, List.of(assignment(3L, 1L))));
+        when(assignmentPort.findBindingTodos(any(), any()))
+                .thenReturn(Map.of(100L, List.of(assignment(3L, 1L))));
+        when(gradePort.findPendingGrades(any()))
+                .thenReturn(Map.of(100L, new GradeTodo(100L, 300L, 2L, 1L)));
+        when(noticePort.findUnreadSummaries(any())).thenReturn(Map.of(
+                7L, new NoticeSummary(7L, 4L, AS_OF),
+                9L, new NoticeSummary(9L, 4L, AS_OF)));
+
+        switch (source)
+        {
+            case "course" -> {
+                when(coursePort.findTeacherScopes(any())).thenReturn(null);
+                when(coursePort.findStudentScopes(any())).thenReturn(null);
+                when(coursePort.findOrganizationScopes(any())).thenReturn(null);
+            }
+            case "classroom" -> when(sessionPort.findSessions(any(), any())).thenReturn(null);
+            case "assignment" -> {
+                when(assignmentPort.findTeacherTodos(any(), any())).thenReturn(null);
+                when(assignmentPort.findStudentTodos(any(), any())).thenReturn(null);
+                when(assignmentPort.findBindingTodos(any(), any())).thenReturn(null);
+            }
+            case "grade" -> when(gradePort.findPendingGrades(any())).thenReturn(null);
+            case "notice" -> when(noticePort.findUnreadSummaries(any())).thenReturn(null);
+            default -> throw new AssertionError("Unknown source");
+        }
+
+        OverviewQueryService queryService = service(coursePort, sessionPort, assignmentPort,
+                gradePort, noticePort);
+        OverviewResponse response = switch (role) {
+            case "teacher" -> queryService.teacherOverview(7L, null, WINDOW);
+            case "student" -> queryService.studentTodayTodos(9L, WINDOW);
+            case "admin" -> queryService.adminOverview(organizationScope(1L), WINDOW);
+            default -> throw new AssertionError("Unknown role");
+        };
+        for (OverviewItem item : response.items())
+        {
+            if (item.source().equals(source)
+                    || (source.equals("course") && !item.source().equals("notice")))
+            {
+                assertItem(response, item.metricCode(), OverviewStatus.UNAVAILABLE, null);
+                assertNull(item.sampleCount(), item.metricCode());
+            }
+            else
+            {
+                long expected = switch (item.metricCode().substring(role.length() + 1)) {
+                    case "class.count", "session.running", "session.active", "assignment.due" -> 1L;
+                    case "student.count", "grade.pending" -> 3L;
+                    case "assignment.pending" -> 2L;
+                    case "notice.unread" -> 4L;
+                    default -> throw new AssertionError("Unknown metric");
+                };
+                assertItem(response, item.metricCode(), OverviewStatus.OK, expected);
+            }
+        }
+        if (source.equals("course"))
+        {
+            if (!role.equals("admin"))
+            {
+                ScopeDetailResponse detail = role.equals("teacher")
+                        ? queryService.teacherScopeDetail(7L, 11L)
+                        : queryService.studentScopeDetail(9L);
+                assertEquals(OverviewStatus.UNAVAILABLE, detail.status());
+                assertNull(detail.classCount());
+                assertNull(detail.studentCount());
+                assertTrue(detail.ranges().isEmpty());
+            }
+            verifyNoInteractions(sessionPort, assignmentPort, gradePort);
         }
     }
 

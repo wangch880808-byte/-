@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -18,8 +19,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import com.ruoyi.education.overview.dto.OverviewStatus;
 
 /**
@@ -47,38 +53,60 @@ class OverviewSourceGuardTest
         assertNull(result.failureReason());
     }
 
-    @Test
-    void nullValueMapsToNoData()
+    @ParameterizedTest
+    @CsvSource({"2,false", "3,false", "3,true", "4,false", "4,true"})
+    void nullValueMapsToUnavailableWithoutCallingPredicate(int overload, boolean predicateResult)
+    {
+        OverviewSourceGuard guard = new OverviewSourceGuard(executor, Duration.ofMillis(200));
+        AtomicBoolean predicateCalled = new AtomicBoolean();
+        Predicate<String> predicate = value -> {
+            predicateCalled.set(true);
+            return predicateResult;
+        };
+
+        OverviewSourceResult<String> result = switch (overload) {
+            case 2 -> guard.query("course", () -> null);
+            case 3 -> guard.query("course", () -> null, predicate);
+            case 4 -> guard.query("course", () -> null, predicate,
+                    () -> TimeUnit.SECONDS.toNanos(1));
+            default -> throw new AssertionError("Unknown overload");
+        };
+
+        assertEquals(OverviewStatus.UNAVAILABLE, result.status());
+        assertNull(result.value());
+        assertEquals("course", result.source());
+        assertEquals("source returned null", result.failureReason());
+        assertFalse(predicateCalled.get());
+    }
+
+    private static Stream<Object> emptyContainers()
+    {
+        return Stream.of(List.of(), Map.of());
+    }
+
+    @ParameterizedTest
+    @MethodSource("emptyContainers")
+    void emptyCollectionMapsToNoDataByDefault(Object container)
     {
         OverviewSourceGuard guard = new OverviewSourceGuard(executor, Duration.ofMillis(200));
 
-        OverviewSourceResult<String> result = guard.query("course", () -> null);
+        OverviewSourceResult<Object> result = guard.query("course", () -> container);
 
         assertEquals(OverviewStatus.NO_DATA, result.status());
         assertNull(result.value());
     }
 
-    @Test
-    void emptyCollectionMapsToNoDataByDefault()
+    @ParameterizedTest
+    @MethodSource("emptyContainers")
+    void explicitPredicateCanKeepEmptyCollectionAsOk(Object container)
     {
         OverviewSourceGuard guard = new OverviewSourceGuard(executor, Duration.ofMillis(200));
 
-        OverviewSourceResult<List<String>> result = guard.query("course", List::of);
-
-        assertEquals(OverviewStatus.NO_DATA, result.status());
-        assertNull(result.value());
-    }
-
-    @Test
-    void explicitPredicateCanKeepEmptyCollectionAsOk()
-    {
-        OverviewSourceGuard guard = new OverviewSourceGuard(executor, Duration.ofMillis(200));
-
-        OverviewSourceResult<List<String>> result = guard.query("course", List::of,
+        OverviewSourceResult<Object> result = guard.query("course", () -> container,
                 value -> false);
 
         assertEquals(OverviewStatus.OK, result.status());
-        assertTrue(result.value().isEmpty());
+        assertEquals(container, result.value());
     }
 
     @Test
