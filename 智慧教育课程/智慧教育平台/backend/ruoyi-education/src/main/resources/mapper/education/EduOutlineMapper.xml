@@ -189,6 +189,44 @@
     UPDATE edu_course_space SET outline_dirty = #{dirty} WHERE id = #{courseId}
   </update>
 
+  <!-- ==================== 课次与章节联动 ==================== -->
+  <select id="activeBindings" resultType="java.lang.Long">
+    SELECT id FROM edu_course_class_binding
+    WHERE course_space_id = #{courseId} AND ended_at IS NULL
+    ORDER BY id
+  </select>
+  <select id="publishedChapters" resultType="java.util.LinkedHashMap">
+    SELECT id, title FROM edu_course_unit
+    WHERE course_space_id = #{courseId} AND unit_kind = 'CHAPTER'
+    ORDER BY sort_order, id
+  </select>
+  <select id="pendingLessons" resultType="java.util.LinkedHashMap">
+    SELECT id, title FROM edu_lesson
+    WHERE course_space_id = #{courseId} AND binding_id = #{bindingId} AND unit_id IS NULL
+    ORDER BY id
+  </select>
+  <select id="pendingLessonId" resultType="java.lang.Long">
+    SELECT id FROM edu_lesson
+    WHERE course_space_id = #{courseId} AND binding_id = #{bindingId}
+      AND unit_id IS NULL AND title = #{title}
+    ORDER BY id LIMIT 1
+  </select>
+  <insert id="insertChapterLesson">
+    INSERT INTO edu_lesson(binding_id, course_space_id, unit_id, title, status, created_by_user_id)
+    VALUES(#{bindingId}, #{courseId}, #{unitId,jdbcType=BIGINT}, #{title}, 'PLANNED', #{userId})
+  </insert>
+  <update id="bindLessonUnit">
+    UPDATE edu_lesson SET unit_id = #{unitId} WHERE id = #{lessonId}
+  </update>
+  <update id="renamePendingLessons">
+    UPDATE edu_lesson SET title = #{newTitle}
+    WHERE course_space_id = #{courseId} AND unit_id IS NULL AND title = #{oldTitle}
+  </update>
+  <delete id="deletePendingLessons">
+    DELETE FROM edu_lesson
+    WHERE course_space_id = #{courseId} AND unit_id IS NULL AND title = #{title}
+  </delete>
+
   <!-- ==================== 学习进度 ==================== -->
   <select id="learnedUnitIds" resultType="java.lang.Long">
     SELECT unit_id FROM edu_outline_progress

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.common.constant.HttpStatus;
 import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.education.course.api.EduMemberRef;
 import com.ruoyi.education.exception.EduForbiddenException;
 import com.ruoyi.education.group3.mapper.Group3Mapper;
 import com.ruoyi.education.group3.support.Group3Requests;
@@ -48,7 +49,7 @@ public class Group3DiscussionService
      * 话题列表：教师可查看全部未删除话题，学生仅查看已发布话题。
      */
     public List<Map<String, Object>> topics(
-            Long bindingId, String view, String keyword, Long folderId, String sort, String scope)
+            Long bindingId, String view, String keyword, String searchType, Long folderId, String sort, String scope)
     {
         if (bindingId == null)
         {
@@ -63,12 +64,13 @@ public class Group3DiscussionService
         String normalizedSort = lower(sort);
         String normalizedScope = upper(scope);
         String normalizedView = upper(view);
+        String normalizedSearchType = upper(searchType);
 
         List<Map<String, Object>> rows = teacher
                 ? mapper.selectDiscussionTopics(bindingId, courseSpaceId, userId, keyword,
-                        folderId, normalizedSort, normalizedScope, normalizedView)
+                        normalizedSearchType, folderId, normalizedSort, normalizedScope, normalizedView)
                 : mapper.selectStudentDiscussionTopics(bindingId, userId, keyword,
-                        folderId, normalizedSort, normalizedScope);
+                        normalizedSearchType, folderId, normalizedSort, normalizedScope);
         if (rows == null)
         {
             rows = List.of();
@@ -129,8 +131,11 @@ public class Group3DiscussionService
         {
             throw new ServiceException("教学班不能为空", HttpStatus.BAD_REQUEST);
         }
-        Map<String, Object> binding = accessService.requireTeacherBinding(request.bindingId());
-        if (!Boolean.TRUE.equals(binding.get("canPublish")))
+        boolean teacher = Group3Security.isTeacher();
+        Map<String, Object> binding = teacher
+                ? accessService.requireTeacherBinding(request.bindingId())
+                : accessService.requireStudentBinding(request.bindingId());
+        if (teacher && !Boolean.TRUE.equals(binding.get("canPublish")))
         {
             throw new ServiceException("当前教师账号无发布权限", HttpStatus.FORBIDDEN);
         }
@@ -156,6 +161,26 @@ public class Group3DiscussionService
             publishScope = "CLASS";
         }
         publishScope = publishScope.toUpperCase();
+        List<Long> publishUserIds = List.of();
+        if (teacher)
+        {
+            if (!"CLASS".equals(publishScope) && !"COURSE".equals(publishScope))
+            {
+                throw new ServiceException("教师发布范围只能为本教学班或本课程", HttpStatus.BAD_REQUEST);
+            }
+        }
+        else
+        {
+            if (!"PRIVATE".equals(publishScope) && !"CLASS".equals(publishScope)
+                    && !"CUSTOM".equals(publishScope))
+            {
+                throw new ServiceException("发布范围只能为私有、公开或指定人", HttpStatus.BAD_REQUEST);
+            }
+            if ("CUSTOM".equals(publishScope))
+            {
+                publishUserIds = requireTargetStudents(request.bindingId(), request.publishUserIds());
+            }
+        }
 
         LocalDateTime opensAt = Group3Time.parseUtc(request.opensAt(), "开放时间");
         LocalDateTime closesAt = Group3Time.parseUtc(request.closesAt(), "截止时间");
@@ -194,9 +219,87 @@ public class Group3DiscussionService
         row.put("featured", Boolean.TRUE.equals(request.featured()));
         row.put("opensAt", opensAt);
         row.put("closesAt", closesAt);
+        // 教师保存草稿后按课次发布；学生新建话题直接发布，仅按所选范围可见。
+        row.put("status", teacher ? STATUS_DRAFT : STATUS_PUBLISHED);
         row.put("userId", Group3Security.currentUserId());
         mapper.insertDiscussionTopic(row);
-        return Group3AccessService.asLong(row.get("id"));
+        Long topicId = Group3AccessService.asLong(row.get("id"));
+        if ("CUSTOM".equals(publishScope) && !publishUserIds.isEmpty())
+        {
+            mapper.insertDiscussionTopicTargets(topicId, request.bindingId(), publishUserIds);
+        }
+        return topicId;
+    }
+
+    /**
+     * 删除讨论话题：学生只能删除自己发布的话题；教师可删除本班公开话题和自己创建的话题。
+     */
+    public void deleteTopic(Long bindingId, Long topicId)
+    {
+        Long userId = Group3Security.currentUserId();
+        Map<String, Object> topic = requireTopic(bindingId, topicId, userId);
+        Long owner = Group3AccessService.asLong(topic.get("createdByUserId"));
+        if (!Group3Security.isTeacher() && !Objects.equals(owner, userId))
+        {
+            throw new ServiceException("只能删除自己发布的话题", HttpStatus.FORBIDDEN);
+        }
+        mapper.softDeleteDiscussionTopic(bindingId, topicId);
+    }
+
+    /**
+     * 校验「指定人」范围：必须是当前教学班有效在班学生，去重且至少一人。
+     */
+    private List<Long> requireTargetStudents(Long bindingId, List<Long> userIds)
+    {
+        if (userIds == null || userIds.isEmpty())
+        {
+            throw new ServiceException("请选择至少一名学生", HttpStatus.BAD_REQUEST);
+        }
+        Set<Long> activeIds = accessService.activeMembers(bindingId).stream()
+                .map(EduMemberRef::userId)
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        List<Long> result = new ArrayList<>();
+        for (Long userId : userIds)
+        {
+            if (userId == null || !activeIds.contains(userId))
+            {
+                throw new ServiceException("指定的学生不在当前教学班", HttpStatus.BAD_REQUEST);
+            }
+            if (!result.contains(userId))
+            {
+                result.add(userId);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 讨论区可指定学生名单：取当前教学班有效在班学生，供发布范围选择使用。
+     */
+    public List<Map<String, Object>> members(Long bindingId)
+    {
+        if (bindingId == null)
+        {
+            throw new ServiceException("教学班不能为空", HttpStatus.BAD_REQUEST);
+        }
+        accessService.requireAnyBinding(bindingId);
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (EduMemberRef member : accessService.activeMembers(bindingId))
+        {
+            if (member.userId() == null)
+            {
+                continue;
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("userId", member.userId());
+            row.put("userName", member.userName());
+            row.put("nickName", member.nickName());
+            row.put("name", member.nickName() != null && !member.nickName().isBlank()
+                    ? member.nickName() : member.userName());
+            result.add(row);
+        }
+        return result;
     }
 
     /**
@@ -728,10 +831,83 @@ public class Group3DiscussionService
         {
             throw new ServiceException("没有可更新的话题设置", HttpStatus.BAD_REQUEST);
         }
+        Object publishedTitle = row.get("title");
+        syncStagePublication(bindingId, "DISCUSSION", topicId,
+                publishedTitle == null ? null : publishedTitle.toString(), opensAt, closesAt);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("kind", "DISCUSSION");
         result.put("id", topicId);
         return result;
+    }
+
+    /**
+     * 时间轴修改业务对象后，同步已发布预习环节的标题与时间窗。
+     * 未发布环节没有发布记录，不在此处处理。
+     */
+    private void syncStagePublication(
+            Long bindingId, String kind, Long targetId,
+            String title, LocalDateTime opensAt, LocalDateTime closesAt)
+    {
+        if (bindingId == null || targetId == null)
+        {
+            return;
+        }
+        Map<String, Object> publish;
+        if ("QUIZ".equals(kind))
+        {
+            publish = mapper.selectActiveStagePublishByAssignment(bindingId, targetId);
+        }
+        else if ("DISCUSSION".equals(kind))
+        {
+            publish = mapper.selectActiveStagePublishByTopic(bindingId, targetId);
+        }
+        else if ("MATERIAL".equals(kind))
+        {
+            Long releaseId = mapper.selectActiveReleaseIdByResource(bindingId, targetId);
+            if (releaseId == null)
+            {
+                releaseId = mapper.selectLatestReleaseIdByResource(bindingId, targetId);
+            }
+            publish = releaseId == null ? null
+                    : mapper.selectActiveStagePublishByRelease(bindingId, releaseId);
+        }
+        else
+        {
+            return;
+        }
+        if (publish == null)
+        {
+            return;
+        }
+        Long stageId = Group3AccessService.asLong(publish.get("stageId"));
+        if (title != null && stageId != null)
+        {
+            Map<String, Object> stageRow = new LinkedHashMap<>();
+            stageRow.put("stageId", stageId);
+            stageRow.put("bindingId", bindingId);
+            stageRow.put("title", title);
+            mapper.updatePreviewStage(stageRow);
+        }
+        Long publishId = Group3AccessService.asLong(publish.get("publishId"));
+        if ((opensAt != null || closesAt != null) && publishId != null)
+        {
+            LocalDateTime effectiveOpens = opensAt != null
+                    ? opensAt : localDateTime(publish.get("opensAtRaw"));
+            LocalDateTime effectiveCloses = closesAt != null
+                    ? closesAt : localDateTime(publish.get("closesAtRaw"));
+            if (effectiveOpens == null || effectiveCloses == null)
+            {
+                return;
+            }
+            Map<String, Object> window = new LinkedHashMap<>();
+            window.put("publishId", publishId);
+            window.put("bindingId", bindingId);
+            window.put("lessonId", publish.get("lessonId"));
+            window.put("releaseId", publish.get("releaseId"));
+            window.put("opensAt", effectiveOpens);
+            window.put("closesAt", effectiveCloses);
+            mapper.updatePreviewStagePublish(window);
+        }
     }
 
     private Map<String, Object> updateMaterialStage(
@@ -748,12 +924,14 @@ public class Group3DiscussionService
         {
             throw new ServiceException("截止时间必须晚于开放时间", HttpStatus.BAD_REQUEST);
         }
-        if (request.title() != null)
+        String title = request.title() == null ? null
+                : requiredText(request.title(), "资料名称", 200);
+        if (title != null)
         {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("resourceId", request.id());
             row.put("courseSpaceId", courseSpaceId);
-            row.put("title", requiredText(request.title(), "资料名称", 200));
+            row.put("title", title);
             mapper.updateResource(row);
         }
         if (opensAt != null || closesAt != null)
@@ -765,6 +943,8 @@ public class Group3DiscussionService
             row.put("closesAt", closesAt);
             mapper.updateActiveReleaseTimes(row);
         }
+        syncStagePublication(request.bindingId(), "MATERIAL", request.id(),
+                title, opensAt, closesAt);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("kind", "MATERIAL");
         result.put("id", request.id());
@@ -806,16 +986,19 @@ public class Group3DiscussionService
         {
             throw new ServiceException("解析公布时间不能早于截止时间", HttpStatus.BAD_REQUEST);
         }
+        String title = request.title() == null ? null
+                : requiredText(request.title(), "测验名称", 200);
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("assignmentId", request.id());
         row.put("bindingId", request.bindingId());
-        row.put("title", request.title() == null ? null
-                : requiredText(request.title(), "测验名称", 200));
+        row.put("title", title);
         row.put("instructions", request.instructions());
         row.put("opensAt", opensAt);
         row.put("closesAt", closesAt);
         row.put("answerOpensAt", answerOpensAt);
         mapper.updateAssignmentStage(row);
+        syncStagePublication(request.bindingId(), "QUIZ", request.id(),
+                title, opensAt, closesAt);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("kind", "QUIZ");
         result.put("id", request.id());
@@ -874,6 +1057,28 @@ public class Group3DiscussionService
         {
             throw new ServiceException("话题不存在或不属于当前教学班", HttpStatus.NOT_FOUND);
         }
+        String scope = upper(text(topic.get("publishScope")));
+        boolean owner = userId != null
+                && userId.equals(Group3AccessService.asLong(topic.get("createdByUserId")));
+        if (Group3Security.isTeacher())
+        {
+            // 教师只能查看本班公开话题和自己创建的话题；学生私有/指定人话题不向教师开放。
+            if (!owner && !"CLASS".equals(scope) && !"COURSE".equals(scope))
+            {
+                throw new ServiceException("话题不存在或您无权查看", HttpStatus.FORBIDDEN);
+            }
+        }
+        else
+        {
+            // 私有与指定人话题：创建者本人和指定学生可见，其余学生按不存在处理。
+            boolean privateHidden = !owner && "PRIVATE".equals(scope);
+            boolean targetHidden = !owner && "CUSTOM".equals(scope)
+                    && mapper.countDiscussionTopicTarget(topicId, userId) == 0;
+            if (privateHidden || targetHidden)
+            {
+                throw new ServiceException("话题不存在或您无权查看", HttpStatus.FORBIDDEN);
+            }
+        }
         return topic;
     }
 
@@ -915,6 +1120,8 @@ public class Group3DiscussionService
         topic.put("createdAt", row.get("createdAt"));
         topic.put("updatedAt", row.get("updatedAt"));
         topic.put("authorName", row.get("authorName"));
+        topic.put("authorAvatar", row.get("authorAvatar"));
+        topic.put("createdByUserId", row.get("createdByUserId"));
         topic.put("replyCount", row.get("replyCount"));
         topic.put("likeCount", row.get("likeCount"));
         topic.put("viewCount", row.get("viewCount"));

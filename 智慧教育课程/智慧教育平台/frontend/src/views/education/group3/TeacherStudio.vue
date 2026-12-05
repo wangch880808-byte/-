@@ -16,7 +16,6 @@
       <div class="studio-head">
         <div>
           <h2>课程建设</h2>
-          <p class="studio-sub">{{ current?.courseTitle }} · {{ current?.className }}</p>
         </div>
         <el-button @click="openClassroomSettings">教学班设置</el-button>
       </div>
@@ -3706,11 +3705,6 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
-}
-.studio-sub {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: #909399;
 }
 .toolbar {
   display: flex;

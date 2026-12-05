@@ -138,7 +138,7 @@ public class Group3LearningAnalyticsService implements LearningAnalyticsProvider
                     videoStats.get(Group3AccessService.asLong(row.get("resourceId"))), "completedCount"));
         }
 
-        for (Map<String, Object> topic : safe(discussionService.topics(bindingId, null, null, null, null, null)))
+        for (Map<String, Object> topic : safe(discussionService.topics(bindingId, null, null, null, null, null, null)))
         {
             if (!flag(topic.get("scoreEnabled")))
             {
@@ -238,7 +238,7 @@ public class Group3LearningAnalyticsService implements LearningAnalyticsProvider
         quizzes.forEach((assignmentId, row) -> stages.add(completionStage("QUIZ", assignmentId, row, completedByKey)));
 
         Map<Long, Map<String, Object>> topics = new LinkedHashMap<>();
-        for (Map<String, Object> row : safe(discussionService.topics(bindingId, null, null, null, null, null)))
+        for (Map<String, Object> row : safe(discussionService.topics(bindingId, null, null, null, null, null, null)))
         {
             String status = text(row.get("status")).toUpperCase();
             if ("ARCHIVED".equals(status) || "DRAFT".equals(status))

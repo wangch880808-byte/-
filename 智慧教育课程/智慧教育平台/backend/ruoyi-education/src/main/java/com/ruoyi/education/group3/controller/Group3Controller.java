@@ -43,6 +43,7 @@ import com.ruoyi.education.group3.service.Group3ClassroomResourceProvider;
 import com.ruoyi.education.group3.service.Group3DiscussionService;
 import com.ruoyi.education.group3.service.Group3LearningAnalyticsService;
 import com.ruoyi.education.group3.service.Group3PrepareService;
+import com.ruoyi.education.group3.service.Group3PrestudyStageService;
 import com.ruoyi.education.group3.service.Group3ResourceService;
 import com.ruoyi.education.group3.service.Group3StudentDashboardService;
 import com.ruoyi.education.group3.service.Group3TransferService;
@@ -59,6 +60,7 @@ public class Group3Controller
     private final Group3AccessService accessService;
     private final Group3ResourceService resourceService;
     private final Group3PrepareService prepareService;
+    private final Group3PrestudyStageService prestudyStageService;
     private final Group3DiscussionService discussionService;
     private final Group3StudentDashboardService studentDashboardService;
     private final Group3TransferService transferService;
@@ -77,6 +79,7 @@ public class Group3Controller
             Group3AccessService accessService,
             Group3ResourceService resourceService,
             Group3PrepareService prepareService,
+            Group3PrestudyStageService prestudyStageService,
             Group3DiscussionService discussionService,
             Group3StudentDashboardService studentDashboardService,
             Group3TransferService transferService,
@@ -94,6 +97,7 @@ public class Group3Controller
         this.accessService = accessService;
         this.resourceService = resourceService;
         this.prepareService = prepareService;
+        this.prestudyStageService = prestudyStageService;
         this.discussionService = discussionService;
         this.studentDashboardService = studentDashboardService;
         this.transferService = transferService;
@@ -618,6 +622,87 @@ public class Group3Controller
         return R.ok(prepareService.studentPreviewTasks(bindingId));
     }
 
+    /* ===== P0 预习环节大纲：按章/节组织，按课次发布 ===== */
+
+    @GetMapping("/prepare/outline")
+    public R<Map<String, Object>> prestudyOutline(@RequestParam Long bindingId)
+    {
+        return R.ok(prestudyStageService.teacherOutline(bindingId));
+    }
+
+    @Log(title = "预习环节", businessType = BusinessType.INSERT)
+    @PostMapping("/prepare/stages")
+    public R<Map<String, Object>> createPrestudyStage(@RequestBody Group3Requests.PrestudyStage request)
+    {
+        return R.ok(prestudyStageService.createStage(request), "预习环节已保存");
+    }
+
+    @Log(title = "预习环节", businessType = BusinessType.UPDATE)
+    @PatchMapping("/prepare/stages/{stageId}")
+    public R<Map<String, Object>> updatePrestudyStage(
+            @PathVariable Long stageId,
+            @RequestBody Group3Requests.PrestudyStageUpdate request)
+    {
+        return R.ok(prestudyStageService.updateStage(stageId, request), "预习环节已更新");
+    }
+
+    @Log(title = "预习环节", businessType = BusinessType.DELETE)
+    @DeleteMapping("/prepare/stages/{stageId}")
+    public R<Map<String, Object>> deletePrestudyStage(
+            @PathVariable Long stageId,
+            @RequestParam Long bindingId)
+    {
+        return R.ok(prestudyStageService.deleteStage(bindingId, stageId), "预习环节已删除");
+    }
+
+    @Log(title = "预习环节", businessType = BusinessType.INSERT)
+    @PostMapping("/prepare/tasks/bind")
+    public R<Map<String, Object>> bindPrestudyTask(@RequestBody Group3Requests.PrestudyTaskBind request)
+    {
+        return R.ok(prestudyStageService.bindTask(request), "任务已向学生公布");
+    }
+
+    @Log(title = "预习环节", businessType = BusinessType.INSERT)
+    @PostMapping("/prepare/lessons/{lessonId}/publish")
+    public R<Map<String, Object>> publishPrestudyStages(
+            @PathVariable Long lessonId,
+            @RequestBody Group3Requests.PrestudyPublish request)
+    {
+        return R.ok(prestudyStageService.publish(lessonId, request), "预习环节已发布");
+    }
+
+    @Log(title = "预习环节", businessType = BusinessType.UPDATE)
+    @PostMapping("/prepare/lessons/{lessonId}/withdraw")
+    public R<Map<String, Object>> withdrawPrestudyStages(
+            @PathVariable Long lessonId,
+            @RequestBody Group3Requests.PrestudyWithdraw request)
+    {
+        return R.ok(prestudyStageService.withdraw(lessonId, request), "预习环节已撤回");
+    }
+
+    @Log(title = "预习环节", businessType = BusinessType.UPDATE)
+    @PostMapping("/prepare/stages/{stageId}/withdraw")
+    public R<Map<String, Object>> withdrawPrestudyStage(
+            @PathVariable Long stageId,
+            @RequestBody Group3Requests.PrestudyWithdraw request)
+    {
+        return R.ok(prestudyStageService.withdrawStage(stageId, request), "预习环节已撤回");
+    }
+
+    @GetMapping("/student/prestudy/outline")
+    public R<Map<String, Object>> studentPrestudyOutline(@RequestParam Long bindingId)
+    {
+        return R.ok(prestudyStageService.studentOutline(bindingId));
+    }
+
+    @GetMapping("/student/prestudy/stages/{stageId}")
+    public R<Map<String, Object>> studentPrestudyStage(
+            @PathVariable Long stageId,
+            @RequestParam Long bindingId)
+    {
+        return R.ok(prestudyStageService.studentStageDetail(bindingId, stageId));
+    }
+
     @GetMapping("/student/previews/{assignmentId}")
     public R<Map<String, Object>> studentPreviewDetail(
             @PathVariable Long assignmentId,
@@ -881,11 +966,26 @@ public class Group3Controller
             @RequestParam Long bindingId,
             @RequestParam(required = false) String view,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String searchType,
             @RequestParam(required = false) Long folderId,
             @RequestParam(required = false) String sort,
             @RequestParam(required = false) String scope)
     {
-        return R.ok(discussionService.topics(bindingId, view, keyword, folderId, sort, scope));
+        return R.ok(discussionService.topics(bindingId, view, keyword, searchType, folderId, sort, scope));
+    }
+
+    @Log(title = "讨论区", businessType = BusinessType.DELETE)
+    @DeleteMapping("/discussions/{topicId}")
+    public R<Void> deleteDiscussion(@PathVariable Long topicId, @RequestParam Long bindingId)
+    {
+        discussionService.deleteTopic(bindingId, topicId);
+        return R.ok();
+    }
+
+    @GetMapping("/discussions/members")
+    public R<List<Map<String, Object>>> discussionMembers(@RequestParam Long bindingId)
+    {
+        return R.ok(discussionService.members(bindingId));
     }
 
     @GetMapping("/discussions/{topicId}")
@@ -971,6 +1071,9 @@ public class Group3Controller
         Long courseSpaceId = Group3AccessService.asLong(binding.get("courseSpaceId"));
         Long targetId = id.longValue();
 
+        // 先同步预习环节一侧，避免业务数据归档后无法按引用反查发布记录。
+        prestudyStageService.archiveStageByBusiness(bindingId, kind, targetId);
+
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("status", "ARCHIVED");
 
@@ -1034,15 +1137,24 @@ public class Group3Controller
         switch (kind)
         {
             case "QUIZ":
-                return R.ok(prepareService.restoreQuizStage(bindingId, targetId), "预习任务已恢复");
+            {
+                Map<String, Object> restoredQuiz = prepareService.restoreQuizStage(bindingId, targetId);
+                prestudyStageService.restoreStageByBusiness(bindingId, kind, targetId);
+                return R.ok(restoredQuiz, "预习任务已恢复");
+            }
             case "PLAN":
                 return R.ok(prepareService.restorePlanStage(bindingId, targetId), "备课方案已恢复");
             case "MATERIAL":
             case "DRAFT":
                 resourceService.restorePrepareStage(bindingId, targetId, "DRAFT".equals(kind));
+                prestudyStageService.restoreStageByBusiness(bindingId, kind, targetId);
                 break;
             case "DISCUSSION":
-                return R.ok(discussionService.restoreArchivedStage(bindingId, targetId), "讨论话题已恢复");
+            {
+                Map<String, Object> restoredTopic = discussionService.restoreArchivedStage(bindingId, targetId);
+                prestudyStageService.restoreStageByBusiness(bindingId, kind, targetId);
+                return R.ok(restoredTopic, "讨论话题已恢复");
+            }
             default:
                 return R.fail("kind 必须是 DISCUSSION / QUIZ / PLAN / MATERIAL / DRAFT");
         }

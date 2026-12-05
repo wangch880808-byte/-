@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.education.domain.EduCourseSpace;
 import com.ruoyi.education.mapper.EduOutlineMapper;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -95,10 +96,64 @@ public class EduOutlineService {
         body.put("courseId",courseId);body.put("parentUnitId",parent);
         body.put("unitKind",kind);body.put("title",text(input,"title",160));body.put("sortOrder",order);
         body.put("contentText",optionalContent(input,"contentText"));
-        if(unitId==null){body.put("id",mapper.nextUnitId());mapper.insertUnitDraft(body);}
-        else{body.put("id",unitId);mapper.updateUnitDraft(body);}
+        if(unitId==null){
+            body.put("id",mapper.nextUnitId());
+            mapper.insertUnitDraft(body);
+            if("CHAPTER".equals(kind)) createPendingChapterLessons(courseId, String.valueOf(body.get("title")));
+        }
+        else{
+            body.put("id",unitId);
+            mapper.updateUnitDraft(body);
+            if("CHAPTER".equals(kind)) syncRenamedChapterLessons(courseId,
+                    String.valueOf(body.get("title")), existing == null ? null : String.valueOf(existing.get("title")));
+        }
         mapper.setOutlineDirty(courseId, 1);
         return ((Number) body.get("id")).longValue();
+    }
+
+    /** 当前操作人；无登录上下文时使用 0，满足 created_by_user_id 非空约束。 */
+    private Long currentUserId() {
+        try {
+            Long userId = SecurityUtils.getUserId();
+            return userId == null ? 0L : userId;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    /** 新增章节时先为每个教学班创建待编排课次，发布后再绑定到正式章节。 */
+    private void createPendingChapterLessons(Long courseId, String title) {
+        for (Long bindingId : mapper.activeBindings(courseId)) {
+            if (mapper.pendingLessonId(courseId, bindingId, title) != null) continue;
+            mapper.insertChapterLesson(courseId, bindingId, null, title, currentUserId());
+        }
+    }
+
+    /** 章节改名后同步尚未绑定正式章节的待编排课次名称；已绑定课次在发布目录时同步。 */
+    private void syncRenamedChapterLessons(Long courseId, String title, String oldTitle) {
+        if (oldTitle != null && !oldTitle.equals(title)) {
+            mapper.renamePendingLessons(courseId, oldTitle, title);
+        }
+    }
+
+    /** 发布目录后把新增章节对应的待编排课次绑定到正式章节。 */
+    private void syncPublishedChapterLessons(Long courseId) {
+        List<Long> bindings = mapper.activeBindings(courseId);
+        if (bindings.isEmpty()) return;
+        Map<String, Long> chapterByTitle = new LinkedHashMap<>();
+        for (Map<String, Object> chapter : mapper.publishedChapters(courseId)) {
+            chapterByTitle.putIfAbsent(String.valueOf(chapter.get("title")),
+                    ((Number) chapter.get("id")).longValue());
+        }
+        if (chapterByTitle.isEmpty()) return;
+        for (Long bindingId : bindings) {
+            for (Map<String, Object> lesson : mapper.pendingLessons(courseId, bindingId)) {
+                Long unitId = chapterByTitle.get(String.valueOf(lesson.get("title")));
+                if (unitId != null) {
+                    mapper.bindLessonUnit(((Number) lesson.get("id")).longValue(), unitId);
+                }
+            }
+        }
     }
 
     @Transactional
@@ -154,9 +209,10 @@ public class EduOutlineService {
         requireManage(courseId, point ? "knowledgeGraph" : "outline",
                 point ? "你没有「编辑知识图谱」的权限" : "你没有「编辑课程章节」的权限");
         ensureDraft(courseId);
+        Map<String,Object> removing = null;
         if (!point) {
-            Map<String,Object> row = requireDraftUnit(courseId, id);
-            if ("CHAPTER".equals(row.get("unitKind")) && childCountDraft(mapper.draftUnits(courseId), id) > 0) {
+            removing = requireDraftUnit(courseId, id);
+            if ("CHAPTER".equals(removing.get("unitKind")) && childCountDraft(mapper.draftUnits(courseId), id) > 0) {
                 throw new ServiceException("请先删除该章下的所有小节");
             }
             mapper.deletePointsOfUnitDraft(courseId, id);
@@ -167,6 +223,9 @@ public class EduOutlineService {
             if(rows==0)throw new ServiceException("对象不存在或不属于本课程");
         } catch(DataIntegrityViolationException e) {
             throw new ServiceException("该对象仍被教学业务引用，请先处理引用");
+        }
+        if (removing != null && "CHAPTER".equals(removing.get("unitKind")) && mapper.unit(courseId, id) == null) {
+            mapper.deletePendingLessons(courseId, String.valueOf(removing.get("title")));
         }
         mapper.setOutlineDirty(courseId, 1);
     }
@@ -187,6 +246,7 @@ public class EduOutlineService {
         } catch (DataIntegrityViolationException e) {
             throw new ServiceException("目录中仍有内容被题库或其他业务引用，无法发布，请先处理相关引用");
         }
+        syncPublishedChapterLessons(courseId);
         mapper.setOutlineDirty(courseId, 0);
     }
 

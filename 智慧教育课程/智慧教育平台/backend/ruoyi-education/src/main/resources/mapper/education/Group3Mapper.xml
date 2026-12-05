@@ -1926,6 +1926,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         DATE_FORMAT(t.created_at, '%Y-%m-%dT%H:%i:%s.000Z') AS createdAt,
         DATE_FORMAT(t.updated_at, '%Y-%m-%dT%H:%i:%s.000Z') AS updatedAt,
         COALESCE(u.nick_name, u.user_name) AS authorName,
+        u.avatar AS authorAvatar,
+        t.created_by_user_id AS createdByUserId,
         t.reply_count AS replyCount,
         t.like_count AS likeCount,
         t.view_count AS viewCount,
@@ -1939,9 +1941,27 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <sql id="discussionTopicFilters">
         <if test="keyword != null and keyword != ''">
-            AND (t.title LIKE CONCAT('%', #{keyword}, '%')
-                 OR t.content LIKE CONCAT('%', #{keyword}, '%')
-                 OR t.category LIKE CONCAT('%', #{keyword}, '%'))
+            <choose>
+                <when test="searchType == 'TITLE'">
+                    AND t.title LIKE CONCAT('%', #{keyword}, '%')
+                </when>
+                <when test="searchType == 'AUTHOR'">
+                    AND (u.nick_name LIKE CONCAT('%', #{keyword}, '%')
+                         OR u.user_name LIKE CONCAT('%', #{keyword}, '%'))
+                </when>
+                <when test="searchType == 'REPLIER'">
+                    AND EXISTS (SELECT 1 FROM edu_discussion_post p
+                                  JOIN sys_user pu ON pu.user_id = p.user_id
+                                 WHERE p.topic_id = t.id AND p.status = 'NORMAL'
+                                   AND (pu.nick_name LIKE CONCAT('%', #{keyword}, '%')
+                                        OR pu.user_name LIKE CONCAT('%', #{keyword}, '%')))
+                </when>
+                <otherwise>
+                    AND (t.title LIKE CONCAT('%', #{keyword}, '%')
+                         OR t.content LIKE CONCAT('%', #{keyword}, '%')
+                         OR t.category LIKE CONCAT('%', #{keyword}, '%'))
+                </otherwise>
+            </choose>
         </if>
         <if test="folderId != null">AND t.folder_id = #{folderId}</if>
         <!-- scope=mine 表示与我相关；其他非 all 值按发布范围过滤。 -->
@@ -1995,6 +2015,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             AND t.status = 'PUBLISHED'
             AND t.closes_at IS NOT NULL AND t.closes_at &lt;= UTC_TIMESTAMP(3)
         </if>
+        AND (t.publish_scope IN ('CLASS', 'COURSE') OR t.created_by_user_id = #{userId})
         <include refid="discussionTopicFilters"/>
         <include refid="discussionTopicOrder"/>
     </select>
@@ -2008,6 +2029,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         WHERE t.binding_id = #{bindingId}
           AND t.status = 'PUBLISHED'
           AND t.deleted_at IS NULL
+          AND (t.publish_scope IN ('CLASS', 'COURSE')
+               OR t.created_by_user_id = #{userId}
+               OR (t.publish_scope = 'CUSTOM' AND EXISTS (
+                    SELECT 1 FROM edu_discussion_topic_target tg
+                     WHERE tg.topic_id = t.id AND tg.user_id = #{userId})))
         <include refid="discussionTopicFilters"/>
         <include refid="discussionTopicOrder"/>
     </select>
@@ -2034,9 +2060,32 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             (#{bindingId}, #{teachingClassId}, #{courseSpaceId}, #{lessonId}, #{folderId},
              #{title}, #{content}, #{category}, #{knowledgePoint}, #{publishScope},
              #{allowAnonymous}, #{allowAttachment}, #{allowReply}, #{allowStudentTopic},
-             #{scoreEnabled}, #{scoreMax}, #{pinned}, #{featured}, 'DRAFT',
+             #{scoreEnabled}, #{scoreMax}, #{pinned}, #{featured}, #{status},
              #{opensAt}, #{closesAt}, #{userId})
     </insert>
+
+    <insert id="insertDiscussionTopicTargets">
+        INSERT INTO edu_discussion_topic_target (topic_id, binding_id, user_id)
+        VALUES
+        <foreach collection="userIds" item="uid" separator=",">
+            (#{topicId}, #{bindingId}, #{uid})
+        </foreach>
+    </insert>
+
+    <select id="countDiscussionTopicTarget" resultType="int">
+        SELECT COUNT(*)
+        FROM edu_discussion_topic_target
+        WHERE topic_id = #{topicId}
+          AND user_id = #{userId}
+    </select>
+
+    <update id="softDeleteDiscussionTopic">
+        UPDATE edu_discussion_topic
+        SET deleted_at = NOW(3), status = 'ARCHIVED'
+        WHERE id = #{topicId}
+          AND binding_id = #{bindingId}
+          AND deleted_at IS NULL
+    </update>
 
     <update id="updateDiscussionTopicSettings" parameterType="map">
         UPDATE edu_discussion_topic
@@ -2116,6 +2165,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                p.parent_post_id AS parentPostId,
                p.user_id AS userId,
                COALESCE(u.nick_name, u.user_name) AS authorName,
+               u.avatar AS authorAvatar,
                p.anonymous,
                p.content,
                p.attachment_name AS attachmentName,
@@ -2238,6 +2288,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="opensAt != null">opens_at = #{opensAt},</if>
             <if test="closesAt != null">closes_at = #{closesAt},</if>
             <if test="answerOpensAt != null">answer_opens_at = #{answerOpensAt},</if>
+            <if test="lessonId != null">lesson_id = #{lessonId},</if>
         </set>
         WHERE id = #{assignmentId}
           AND binding_id = #{bindingId}
@@ -2563,6 +2614,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                p.stage_id AS stageId,
                p.category_id AS categoryId,
                c.name AS categoryName,
+               c.status AS categoryStatus,
                p.note,
                DATE_FORMAT(p.updated_at, '%Y-%m-%dT%H:%i:%s.000Z') AS updatedAt
         FROM edu_stage_ideology p
@@ -2570,6 +2622,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         WHERE p.binding_id = #{bindingId}
           AND p.stage_kind = #{stageKind}
           AND p.stage_id = #{stageId}
+          AND c.kind = 'IDEOLOGY'
+        <if test="student">
+          AND c.status = '0'
+        </if>
         ORDER BY c.sort_order, c.id
     </select>
 
@@ -2579,11 +2635,50 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                p.stage_id AS stageId,
                p.category_id AS categoryId,
                c.name AS categoryName,
+               c.status AS categoryStatus,
                p.note,
                DATE_FORMAT(p.updated_at, '%Y-%m-%dT%H:%i:%s.000Z') AS updatedAt
         FROM edu_stage_ideology p
         JOIN edu_public_resource_category c ON c.id = p.category_id
         WHERE p.binding_id = #{bindingId}
+          AND c.kind = 'IDEOLOGY'
+          AND EXISTS (
+              SELECT 1
+              FROM edu_preview_stage s
+              WHERE s.id = p.stage_id
+                AND s.binding_id = p.binding_id
+                AND s.stage_kind = p.stage_kind
+                AND s.stage_status &lt;&gt; 'ARCHIVED'
+          )
+        <if test="student">
+          AND c.status = '0'
+          AND EXISTS (
+              SELECT 1
+              FROM edu_preview_stage s
+              JOIN edu_preview_stage_publish pb
+                ON pb.stage_id = s.id
+               AND pb.binding_id = s.binding_id
+               AND pb.state = 'ACTIVE'
+              WHERE s.id = p.stage_id
+                AND s.binding_id = p.binding_id
+                AND s.stage_kind = p.stage_kind
+                AND s.stage_status &lt;&gt; 'ARCHIVED'
+                AND (
+                    (s.stage_kind = 'QUIZ'
+                        AND (pb.assignment_id IS NULL OR EXISTS (
+                            SELECT 1 FROM edu_assignment a
+                            WHERE a.id = pb.assignment_id AND a.status &lt;&gt; 'ARCHIVED')))
+                    OR (s.stage_kind = 'RESOURCE'
+                        AND (pb.release_id IS NULL OR EXISTS (
+                            SELECT 1 FROM edu_resource_class_release rel
+                            WHERE rel.id = pb.release_id AND rel.ended_at IS NULL)))
+                    OR (s.stage_kind = 'DISCUSSION'
+                        AND (pb.topic_id IS NULL OR EXISTS (
+                            SELECT 1 FROM edu_discussion_topic t
+                            WHERE t.id = pb.topic_id AND t.status &lt;&gt; 'ARCHIVED' AND t.deleted_at IS NULL)))
+                )
+          )
+        </if>
         ORDER BY p.stage_kind, p.stage_id, c.sort_order, c.id
     </select>
 
@@ -2609,26 +2704,448 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
           AND status = '0'
     </select>
 
-    <select id="countStageResource" resultType="int">
+    <select id="countPreviewStage" resultType="int">
         SELECT COUNT(*)
-        FROM edu_resource_class_release
+        FROM edu_preview_stage
+        WHERE id = #{stageId}
+          AND binding_id = #{bindingId}
+          AND stage_kind = #{stageKind}
+          AND stage_status &lt;&gt; 'ARCHIVED'
+    </select>
+
+    <!-- ===== P0 预习环节大纲与按课次发布 ===== -->
+
+    <sql id="previewStageColumns">
+        s.id AS stageId,
+        s.unit_id AS unitId,
+        s.stage_kind AS stageKind,
+        s.ref_id AS refId,
+        s.title,
+        s.sort_order AS sortOrder,
+        s.stage_status AS stageStatus,
+        s.lesson_id AS lessonId,
+        p.id AS publishId,
+        p.lesson_id AS publishedLessonId,
+        p.assignment_id AS assignmentId,
+        p.release_id AS releaseId,
+        p.topic_id AS topicId,
+        p.opens_at AS opensAtRaw,
+        p.closes_at AS closesAtRaw,
+        DATE_FORMAT(p.opens_at, '%Y-%m-%dT%H:%i:%s.000Z') AS opensAt,
+        DATE_FORMAT(p.closes_at, '%Y-%m-%dT%H:%i:%s.000Z') AS closesAt,
+        CASE
+            WHEN p.id IS NULL THEN 'NOT_OPEN'
+            WHEN UTC_TIMESTAMP(3) &lt; p.opens_at THEN 'NOT_OPEN'
+            WHEN UTC_TIMESTAMP(3) &gt;= p.closes_at THEN 'CLOSED'
+            ELSE 'OPEN'
+        END AS accessState
+    </sql>
+
+    <select id="selectPreviewStages" resultType="java.util.LinkedHashMap">
+        SELECT <include refid="previewStageColumns"/>
+        FROM edu_preview_stage s
+        LEFT JOIN edu_preview_stage_publish p
+          ON p.stage_id = s.id
+         AND p.binding_id = s.binding_id
+         AND p.state = 'ACTIVE'
+        WHERE s.binding_id = #{bindingId}
+          AND s.stage_status &lt;&gt; 'ARCHIVED'
+          AND (
+              p.id IS NULL
+              OR (s.stage_kind = 'QUIZ'
+                  AND (p.assignment_id IS NULL OR EXISTS (
+                      SELECT 1 FROM edu_assignment a
+                      WHERE a.id = p.assignment_id AND a.status &lt;&gt; 'ARCHIVED')))
+              OR (s.stage_kind = 'RESOURCE'
+                  AND (p.release_id IS NULL OR EXISTS (
+                      SELECT 1 FROM edu_resource_class_release rel
+                      WHERE rel.id = p.release_id AND rel.ended_at IS NULL)))
+              OR (s.stage_kind = 'DISCUSSION'
+                  AND (p.topic_id IS NULL OR EXISTS (
+                      SELECT 1 FROM edu_discussion_topic t
+                      WHERE t.id = p.topic_id AND t.status &lt;&gt; 'ARCHIVED' AND t.deleted_at IS NULL)))
+          )
+        ORDER BY s.unit_id, s.sort_order, s.id
+    </select>
+
+    <select id="selectPreviewStage" resultType="java.util.LinkedHashMap">
+        SELECT <include refid="previewStageColumns"/>
+        FROM edu_preview_stage s
+        LEFT JOIN edu_preview_stage_publish p
+          ON p.stage_id = s.id
+         AND p.binding_id = s.binding_id
+         AND p.state = 'ACTIVE'
+        WHERE s.binding_id = #{bindingId}
+          AND s.id = #{stageId}
+          AND s.stage_status &lt;&gt; 'ARCHIVED'
+          AND (
+              p.id IS NULL
+              OR (s.stage_kind = 'QUIZ'
+                  AND (p.assignment_id IS NULL OR EXISTS (
+                      SELECT 1 FROM edu_assignment a
+                      WHERE a.id = p.assignment_id AND a.status &lt;&gt; 'ARCHIVED')))
+              OR (s.stage_kind = 'RESOURCE'
+                  AND (p.release_id IS NULL OR EXISTS (
+                      SELECT 1 FROM edu_resource_class_release rel
+                      WHERE rel.id = p.release_id AND rel.ended_at IS NULL)))
+              OR (s.stage_kind = 'DISCUSSION'
+                  AND (p.topic_id IS NULL OR EXISTS (
+                      SELECT 1 FROM edu_discussion_topic t
+                      WHERE t.id = p.topic_id AND t.status &lt;&gt; 'ARCHIVED' AND t.deleted_at IS NULL)))
+          )
+    </select>
+
+    <select id="selectMaxPreviewStageSort" resultType="int">
+        SELECT COALESCE(MAX(sort_order), 0)
+        FROM edu_preview_stage
         WHERE binding_id = #{bindingId}
-          AND resource_id = #{resourceId}
-          AND ended_at IS NULL
+          AND unit_id = #{unitId}
+          AND stage_status &lt;&gt; 'ARCHIVED'
     </select>
 
-    <select id="countStageQuiz" resultType="int">
-        SELECT COUNT(*)
-        FROM edu_assignment
-        WHERE id = #{assignmentId}
+    <insert id="insertPreviewStage" parameterType="map" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO edu_preview_stage
+            (binding_id, course_space_id, unit_id, stage_kind, ref_id, title,
+             sort_order, stage_status, lesson_id, created_by_user_id)
+        VALUES
+            (#{bindingId}, #{courseSpaceId}, #{unitId}, #{stageKind}, #{refId}, #{title},
+             #{sortOrder}, #{stageStatus}, #{lessonId}, #{userId})
+    </insert>
+
+    <update id="updatePreviewStage" parameterType="map">
+        UPDATE edu_preview_stage
+        <set>
+            <if test="title != null">title = #{title},</if>
+            <if test="sortOrder != null">sort_order = #{sortOrder},</if>
+            <if test="lessonId != null">lesson_id = #{lessonId},</if>
+        </set>
+        WHERE id = #{stageId}
           AND binding_id = #{bindingId}
+          AND stage_status &lt;&gt; 'ARCHIVED'
+    </update>
+
+    <update id="archivePreviewStage">
+        UPDATE edu_preview_stage
+           SET stage_status = 'ARCHIVED'
+         WHERE id = #{stageId}
+           AND binding_id = #{bindingId}
+           AND stage_status &lt;&gt; 'ARCHIVED'
+    </update>
+
+    <select id="selectActiveStagePublish" resultType="java.util.LinkedHashMap">
+        SELECT p.id AS publishId,
+               p.stage_id AS stageId,
+               p.binding_id AS bindingId,
+               p.lesson_id AS lessonId,
+               p.assignment_id AS assignmentId,
+               p.release_id AS releaseId,
+               p.topic_id AS topicId,
+               s.stage_kind AS stageKind,
+               s.ref_id AS refId,
+               s.title,
+               p.opens_at AS opensAtRaw,
+               p.closes_at AS closesAtRaw,
+               DATE_FORMAT(p.opens_at, '%Y-%m-%dT%H:%i:%s.000Z') AS opensAt,
+               DATE_FORMAT(p.closes_at, '%Y-%m-%dT%H:%i:%s.000Z') AS closesAt
+        FROM edu_preview_stage_publish p
+        JOIN edu_preview_stage s ON s.id = p.stage_id AND s.binding_id = p.binding_id
+        WHERE p.binding_id = #{bindingId}
+          AND p.stage_id = #{stageId}
+          AND p.state = 'ACTIVE'
     </select>
 
-    <select id="countStageDiscussion" resultType="int">
-        SELECT COUNT(*)
-        FROM edu_discussion_topic
-        WHERE id = #{topicId}
+    <select id="selectActiveStagePublishByAssignment" resultType="java.util.LinkedHashMap">
+        SELECT p.id AS publishId,
+               p.stage_id AS stageId,
+               p.binding_id AS bindingId,
+               p.lesson_id AS lessonId,
+               p.assignment_id AS assignmentId,
+               p.release_id AS releaseId,
+               p.topic_id AS topicId,
+               s.stage_kind AS stageKind,
+               s.ref_id AS refId,
+               s.title,
+               p.opens_at AS opensAtRaw,
+               p.closes_at AS closesAtRaw
+        FROM edu_preview_stage_publish p
+        JOIN edu_preview_stage s ON s.id = p.stage_id AND s.binding_id = p.binding_id
+        WHERE p.binding_id = #{bindingId}
+          AND p.assignment_id = #{assignmentId}
+          AND p.state = 'ACTIVE'
+        LIMIT 1
+    </select>
+
+    <select id="selectActiveStagePublishByRelease" resultType="java.util.LinkedHashMap">
+        SELECT p.id AS publishId,
+               p.stage_id AS stageId,
+               p.binding_id AS bindingId,
+               p.lesson_id AS lessonId,
+               p.assignment_id AS assignmentId,
+               p.release_id AS releaseId,
+               p.topic_id AS topicId,
+               s.stage_kind AS stageKind,
+               s.ref_id AS refId,
+               s.title,
+               p.opens_at AS opensAtRaw,
+               p.closes_at AS closesAtRaw
+        FROM edu_preview_stage_publish p
+        JOIN edu_preview_stage s ON s.id = p.stage_id AND s.binding_id = p.binding_id
+        WHERE p.binding_id = #{bindingId}
+          AND p.release_id = #{releaseId}
+          AND p.state = 'ACTIVE'
+        LIMIT 1
+    </select>
+
+    <select id="selectActiveStagePublishByResourceVersion" resultType="java.util.LinkedHashMap">
+        SELECT p.id AS publishId,
+               p.stage_id AS stageId,
+               p.binding_id AS bindingId,
+               p.lesson_id AS lessonId,
+               p.assignment_id AS assignmentId,
+               p.release_id AS releaseId,
+               p.topic_id AS topicId,
+               s.stage_kind AS stageKind,
+               s.ref_id AS refId,
+               s.title
+        FROM edu_preview_stage_publish p
+        JOIN edu_preview_stage s ON s.id = p.stage_id AND s.binding_id = p.binding_id
+        WHERE p.binding_id = #{bindingId}
+          AND s.stage_kind = 'RESOURCE'
+          AND s.ref_id = #{resourceVersionId}
+          AND p.state = 'ACTIVE'
+        LIMIT 1
+    </select>
+
+    <select id="selectActiveStagePublishByTopic" resultType="java.util.LinkedHashMap">
+        SELECT p.id AS publishId,
+               p.stage_id AS stageId,
+               p.binding_id AS bindingId,
+               p.lesson_id AS lessonId,
+               p.assignment_id AS assignmentId,
+               p.release_id AS releaseId,
+               p.topic_id AS topicId,
+               s.stage_kind AS stageKind,
+               s.ref_id AS refId,
+               s.title,
+               p.opens_at AS opensAtRaw,
+               p.closes_at AS closesAtRaw
+        FROM edu_preview_stage_publish p
+        JOIN edu_preview_stage s ON s.id = p.stage_id AND s.binding_id = p.binding_id
+        WHERE p.binding_id = #{bindingId}
+          AND p.topic_id = #{topicId}
+          AND p.state = 'ACTIVE'
+        LIMIT 1
+    </select>
+
+    <select id="selectLatestStagePublishByAssignment" resultType="java.util.LinkedHashMap">
+        SELECT p.id AS publishId,
+               p.stage_id AS stageId,
+               p.binding_id AS bindingId,
+               p.lesson_id AS lessonId,
+               p.assignment_id AS assignmentId,
+               p.release_id AS releaseId,
+               p.topic_id AS topicId,
+               s.stage_kind AS stageKind,
+               s.ref_id AS refId,
+               s.title,
+               p.opens_at AS opensAtRaw,
+               p.closes_at AS closesAtRaw,
+               p.state,
+               p.withdrawn_at AS withdrawnAt
+        FROM edu_preview_stage_publish p
+        JOIN edu_preview_stage s ON s.id = p.stage_id AND s.binding_id = p.binding_id
+        WHERE p.binding_id = #{bindingId}
+          AND p.assignment_id = #{assignmentId}
+        ORDER BY p.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectLatestStagePublishByRelease" resultType="java.util.LinkedHashMap">
+        SELECT p.id AS publishId,
+               p.stage_id AS stageId,
+               p.binding_id AS bindingId,
+               p.lesson_id AS lessonId,
+               p.assignment_id AS assignmentId,
+               p.release_id AS releaseId,
+               p.topic_id AS topicId,
+               s.stage_kind AS stageKind,
+               s.ref_id AS refId,
+               s.title,
+               p.opens_at AS opensAtRaw,
+               p.closes_at AS closesAtRaw,
+               p.state,
+               p.withdrawn_at AS withdrawnAt
+        FROM edu_preview_stage_publish p
+        JOIN edu_preview_stage s ON s.id = p.stage_id AND s.binding_id = p.binding_id
+        WHERE p.binding_id = #{bindingId}
+          AND p.release_id = #{releaseId}
+        ORDER BY p.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectLatestStagePublishByTopic" resultType="java.util.LinkedHashMap">
+        SELECT p.id AS publishId,
+               p.stage_id AS stageId,
+               p.binding_id AS bindingId,
+               p.lesson_id AS lessonId,
+               p.assignment_id AS assignmentId,
+               p.release_id AS releaseId,
+               p.topic_id AS topicId,
+               s.stage_kind AS stageKind,
+               s.ref_id AS refId,
+               s.title,
+               p.opens_at AS opensAtRaw,
+               p.closes_at AS closesAtRaw,
+               p.state,
+               p.withdrawn_at AS withdrawnAt
+        FROM edu_preview_stage_publish p
+        JOIN edu_preview_stage s ON s.id = p.stage_id AND s.binding_id = p.binding_id
+        WHERE p.binding_id = #{bindingId}
+          AND p.topic_id = #{topicId}
+        ORDER BY p.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectActiveReleaseIdByVersion" resultType="java.lang.Long">
+        SELECT rel.id
+        FROM edu_resource_class_release rel
+        WHERE rel.binding_id = #{bindingId}
+          AND rel.resource_version_id = #{resourceVersionId}
+          AND rel.ended_at IS NULL
+        ORDER BY rel.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectActiveReleaseIdByResource" resultType="java.lang.Long">
+        SELECT rel.id
+        FROM edu_resource_class_release rel
+        WHERE rel.binding_id = #{bindingId}
+          AND rel.resource_id = #{resourceId}
+          AND rel.ended_at IS NULL
+        ORDER BY rel.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectLatestReleaseIdByResource" resultType="java.lang.Long">
+        SELECT rel.id
+        FROM edu_resource_class_release rel
+        WHERE rel.binding_id = #{bindingId}
+          AND rel.resource_id = #{resourceId}
+        ORDER BY rel.id DESC
+        LIMIT 1
+    </select>
+
+    <update id="updateReleaseWindow" parameterType="map">
+        UPDATE edu_resource_class_release
+           SET opens_at = #{opensAt},
+               closes_at = #{closesAt}
+         WHERE id = #{releaseId}
+           AND binding_id = #{bindingId}
+           AND ended_at IS NULL
+    </update>
+
+    <update id="updatePreviewStagePublish" parameterType="map">
+        UPDATE edu_preview_stage_publish
+        <set>
+            lesson_id = #{lessonId},
+            opens_at = #{opensAt},
+            closes_at = #{closesAt},
+            <if test="releaseId != null">release_id = #{releaseId},</if>
+        </set>
+        WHERE id = #{publishId}
           AND binding_id = #{bindingId}
+          AND state = 'ACTIVE'
+    </update>
+
+    <update id="restorePreviewStage">
+        UPDATE edu_preview_stage
+           SET stage_status = 'READY'
+         WHERE id = #{stageId}
+           AND binding_id = #{bindingId}
+    </update>
+
+    <update id="restorePreviewStagePublish">
+        UPDATE edu_preview_stage_publish
+           SET state = 'ACTIVE',
+               withdrawn_at = NULL
+         WHERE id = #{publishId}
+           AND binding_id = #{bindingId}
+           AND state = 'WITHDRAWN'
+    </update>
+
+    <select id="selectActiveStagePublishesByLesson" resultType="java.util.LinkedHashMap">
+        SELECT p.id AS publishId,
+               p.stage_id AS stageId,
+               p.binding_id AS bindingId,
+               p.lesson_id AS lessonId,
+               p.assignment_id AS assignmentId,
+               p.release_id AS releaseId,
+               p.topic_id AS topicId,
+               s.stage_kind AS stageKind,
+               s.ref_id AS refId,
+               s.title
+        FROM edu_preview_stage_publish p
+        JOIN edu_preview_stage s ON s.id = p.stage_id AND s.binding_id = p.binding_id
+        WHERE p.binding_id = #{bindingId}
+          AND p.lesson_id = #{lessonId}
+          AND p.state = 'ACTIVE'
+        ORDER BY s.sort_order, s.id
+    </select>
+
+    <insert id="insertPreviewStagePublish" parameterType="map" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO edu_preview_stage_publish
+            (stage_id, binding_id, lesson_id, assignment_id, release_id, topic_id,
+             opens_at, closes_at, state, published_by_user_id)
+        VALUES
+            (#{stageId}, #{bindingId}, #{lessonId}, #{assignmentId}, #{releaseId}, #{topicId},
+             #{opensAt}, #{closesAt}, 'ACTIVE', #{userId})
+    </insert>
+
+    <update id="withdrawPreviewStagePublish">
+        UPDATE edu_preview_stage_publish
+           SET state = 'WITHDRAWN',
+               withdrawn_at = UTC_TIMESTAMP(3)
+         WHERE id = #{publishId}
+           AND binding_id = #{bindingId}
+           AND state = 'ACTIVE'
+    </update>
+
+    <update id="publishDiscussionTopicForStage" parameterType="map">
+        UPDATE edu_discussion_topic
+           SET status = 'PUBLISHED',
+               lesson_id = #{lessonId},
+               opens_at = #{opensAt},
+               closes_at = #{closesAt},
+               updated_at = UTC_TIMESTAMP(3)
+         WHERE id = #{topicId}
+           AND binding_id = #{bindingId}
+           AND deleted_at IS NULL
+    </update>
+
+    <update id="withdrawDiscussionTopicForStage">
+        UPDATE edu_discussion_topic
+           SET status = 'DRAFT',
+               opens_at = NULL,
+               closes_at = NULL,
+               updated_at = UTC_TIMESTAMP(3)
+         WHERE id = #{topicId}
+           AND binding_id = #{bindingId}
+           AND status = 'PUBLISHED'
+    </update>
+
+    <select id="selectStudentPrestudySubmitted" resultType="java.util.LinkedHashMap">
+        SELECT p.stage_id AS stageId,
+               CASE WHEN EXISTS (
+                   SELECT 1
+                   FROM edu_assignment_submission sub
+                   JOIN edu_assignment_target t ON t.id = sub.target_id
+                   WHERE t.assignment_id = p.assignment_id
+                     AND t.student_user_id = #{userId}
+               ) THEN 1 ELSE 0 END AS submitted
+        FROM edu_preview_stage_publish p
+        WHERE p.binding_id = #{bindingId}
+          AND p.state = 'ACTIVE'
+          AND p.assignment_id IS NOT NULL
     </select>
 
 </mapper>

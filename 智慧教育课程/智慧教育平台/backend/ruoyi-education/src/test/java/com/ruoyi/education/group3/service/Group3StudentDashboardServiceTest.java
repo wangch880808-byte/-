@@ -103,7 +103,7 @@ class Group3StudentDashboardServiceTest
         when(resourceService.studentMaterials(BINDING_ID)).thenReturn(List.of(video));
         when(resourceService.studentPrepMaterials(BINDING_ID)).thenReturn(List.of());
         when(prepareService.studentPreviewTasks(BINDING_ID)).thenReturn(List.of(quizFirst, quizSecond));
-        when(discussionService.topics(BINDING_ID, null, null, null, null, null))
+        when(discussionService.topics(BINDING_ID, null, null, null, null, null, null))
                 .thenReturn(List.of(topic));
         when(mapper.selectResourceProgress(BINDING_ID, USER_ID)).thenReturn(List.of(progress));
         when(mapper.selectStudentDiscussionParticipation(BINDING_ID, USER_ID)).thenReturn(List.of());

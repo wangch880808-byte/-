@@ -39,8 +39,6 @@
         </div>
       </div>
 
-      <p v-if="current" class="g3-file-subtitle">{{ current.courseTitle }} · {{ current.className }}</p>
-
       <el-alert v-if="loadError" :title="loadError" type="warning" show-icon :closable="false" class="g3-gap" />
 
       <el-table
@@ -210,7 +208,7 @@ import Group3ContextBar from './Group3ContextBar.vue'
 import { useGroup3Binding } from './useGroup3Binding.js'
 
 const props = defineProps({ contextBindingId: { type: String, default: '' } })
-const { list, bindingId, current, loading, error, load, select } = useGroup3Binding(() => props.contextBindingId)
+const { list, bindingId, loading, error, load, select } = useGroup3Binding(() => props.contextBindingId)
 const route = useRoute()
 
 const materials = ref([])
@@ -550,7 +548,6 @@ onBeforeUnmount(() => {
 .g3-crumb-sep { color: #c0c4cc; }
 .g3-file-count { font-size: 12px; color: #909399; }
 .g3-file-actions { display: flex; align-items: center; gap: 8px; }
-.g3-file-subtitle { margin: 0 0 12px; font-size: 12px; color: #909399; }
 .g3-gap { margin-bottom: 12px; }
 .g3-file-table {
   border: 1px solid #ebeef5; border-radius: 6px; overflow: hidden;

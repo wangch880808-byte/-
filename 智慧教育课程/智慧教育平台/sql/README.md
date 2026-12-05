@@ -46,9 +46,9 @@ SOURCE sql/import-2026-11-20-data.sql;
 
 ### install-fresh.sql
 
-全量安装入口，当前脚本创建 **96 张表和 4 个身份视图**（18 张 `sys_*`、2 张 `gen_*`、11 张 `QRTZ_*`、65 张 `edu_*`）。按文件中的顺序依次执行若依系统表、Quartz 表、教学核心表、教学扩展表、教学演示种子、若依演示账号、身份视图、教学菜单权限。随后把演示学期设为当前学期，并补齐课程正文、逻辑删除、附件结构、资料/题库文件夹、资源进度、讨论、题目共享、公共教学资源库、学生笔记、环节思政融入点、课程目录草稿与大纲完成进度结构。
+全量安装入口，当前脚本创建 **99 张表和 4 个身份视图**（18 张 `sys_*`、2 张 `gen_*`、11 张 `QRTZ_*`、68 张 `edu_*`）。按文件中的顺序依次执行若依系统表、Quartz 表、教学核心表、教学扩展表、教学演示种子、若依演示账号、身份视图、教学菜单权限。随后把演示学期设为当前学期，并补齐课程正文、逻辑删除、附件结构、资料/题库文件夹、资源进度、讨论、讨论指定人范围、预习阶段与发布、题目共享、公共教学资源库、学生笔记、环节思政融入点、课程目录草稿与大纲完成进度结构。
 
-教学表在 44 张 M0 基线之外，还包含章节附件、课程教师、资料文件夹、题库文件夹、资源进度、讨论、题目共享、公共资源库 5 张表、学生笔记、环节思政融入点、课程目录草稿（`edu_course_unit_draft`、`edu_knowledge_point_draft`）以及大纲完成进度（`edu_outline_progress`）等扩展表。公共教学资源库的默认分类会在建表后自动写入，其中包含 6 个课程思政主题和 8 条预置素材。
+教学表在 44 张 M0 基线之外，还包含章节附件、课程教师、资料文件夹、题库文件夹、资源进度、讨论、讨论指定人范围、预习阶段与按课次发布、题目共享、公共资源库 5 张表、学生笔记、环节思政融入点、课程目录草稿（`edu_course_unit_draft`、`edu_knowledge_point_draft`）以及大纲完成进度（`edu_outline_progress`）等扩展表。公共教学资源库的默认分类会在建表后自动写入，其中包含 6 个课程思政主题和 8 条预置素材。
 
 其中 `-- SOURCE ...` 是分段注释，各段 SQL 已嵌入这个文件。完整运行后，若依表、教学基线及扩展表、视图和基础演示数据已齐备。真实业务库沿用升级脚本，数据交接文件独立导入。
 
@@ -243,7 +243,7 @@ Quartz JDBC 持久化表快照。它重建以下 11 张 `QRTZ_*` 表，负责调
 
 ### 第三组课程建设与课前学习
 
-空库只需导入 `install-fresh.sql`（已包含公共教学资源库和学生笔记表）。升级已有项目库时，先确认第一、二组数据库已升级，然后按顺序导入以下脚本。
+空库只需导入 `install-fresh.sql`（已包含公共教学资源库、讨论指定人范围、预习阶段与发布、学生笔记等表）。升级已有项目库时，先确认第一、二组数据库已升级，然后按顺序导入以下脚本。
 
 1. `upgrade-group3-course-enhance.sql`
 2. `upgrade-group3-library-import-folders.sql`
@@ -257,8 +257,21 @@ Quartz JDBC 持久化表快照。它重建以下 11 张 `QRTZ_*` 表，负责调
 10. `upgrade-student-note.sql`
 11. `upgrade-ideology-library.sql`
 12. `upgrade-stage-ideology.sql`
+13. `upgrade-group3-prestudy-stage.sql`
+14. `upgrade-group3-prestudy-sync.sql`
+15. `upgrade-group3-discussion-target.sql`
+16. `upgrade-stage-ideology-stage-binding.sql`
 
 其中思政素材库依赖公共教学资源库的分类表，环节思政融入点依赖公共资源分类中的 `IDEOLOGY` 主题；建议在停止应用写入后执行。管理员和教师的访问范围沿用课程与教学班授权。
+
+预习阶段相关脚本说明：
+
+- `upgrade-group3-prestudy-stage.sql` 创建 `edu_preview_stage` 与 `edu_preview_stage_publish`，可重复执行。
+- `upgrade-group3-prestudy-sync.sql` 以发布记录为权威同步业务表时间窗，并为发布查询补索引，可重复执行。
+- `upgrade-group3-discussion-target.sql` 创建 `edu_discussion_topic_target`，用于“指定人”讨论范围。
+- `upgrade-stage-ideology-stage-binding.sql` 将旧版按资源/作业/话题 ID 保存的思政记录迁移到 `edu_preview_stage.id`；没有对应阶段发布记录的历史行会保留但不再被新页面读取。
+
+**历史数据说明**：本次不自动把旧的已发布测验、资料、讨论回填成预习阶段。升级后需要教师在「预习大纲」中重新选择内容并发布；学生端才会按新大纲展示。若必须保留旧内容，请单独制定迁移脚本，不要直接修改本目录中的全量安装入口。
 
 ### 题目资源库与题库文件夹归档
 
@@ -305,7 +318,7 @@ Quartz JDBC 持久化表快照。它重建以下 11 张 `QRTZ_*` 表，负责调
 | --- | --- |
 | `edu_public_resource_category.kind='IDEOLOGY'` | 6 个课程思政主题：家国情怀与政治认同、科学精神与创新意识、工匠精神与职业操守、文化自信与传统美德、法治意识与社会责任、生态文明与可持续发展。 |
 | `edu_public_resource` 预置记录 | 每个主题预置外链素材（当前共 8 条），`status='APPROVED'`，用于教师端“添加资料 → 课程思政”的初始内容。 |
-| `edu_stage_ideology` | 环节思政融入点：按 `(binding_id, stage_kind, stage_id, category_id)` 唯一；`stage_kind` 取 `RESOURCE/QUIZ/DISCUSSION`，`stage_id` 分别对应资源 ID、作业 ID、讨论话题 ID；`category_id` 引用 `kind='IDEOLOGY'` 的分类；`note` 为 500 字以内的融入说明，学生可见。 |
+| `edu_stage_ideology` | 环节思政融入点：按 `(binding_id, stage_kind, stage_id, category_id)` 唯一；`stage_kind` 取 `RESOURCE/QUIZ/DISCUSSION`，`stage_id` 对应 `edu_preview_stage.id`；`category_id` 引用 `kind='IDEOLOGY'` 的分类；`note` 为 500 字以内的融入说明，学生可见。 |
 
 思政素材与教学资源库互相隔离：教学资源库列表、收藏与“我的上传”固定排除 `IDEOLOGY`，教师端的课程思政入口通过 `categoryKind=IDEOLOGY` 单独读取。教师可在该分类下自行上传，当前不做审核。
 

@@ -141,6 +141,55 @@ public final class Group3Requests
     {
     }
 
+    /** P0 预习环节：在大纲小节下创建环节，refId 由类型决定。 */
+    public record PrestudyStage(
+            Long bindingId,
+            Long unitId,
+            String stageKind,
+            Long refId,
+            String title,
+            String content,
+            Integer sortOrder)
+    {
+    }
+
+    /** P0 预习环节更新：目前只允许改标题与排序。 */
+    public record PrestudyStageUpdate(
+            Long bindingId,
+            String title,
+            Integer sortOrder)
+    {
+    }
+
+    /** 按课次发布预习环节。 */
+    public record PrestudyPublish(
+            Long bindingId,
+            List<Long> stageIds,
+            String opensAt,
+            String closesAt)
+    {
+    }
+
+    /** 按课次撤回预习环节；stageIds 为空表示撤回该课次全部已发布环节。 */
+    public record PrestudyWithdraw(
+            Long bindingId,
+            List<Long> stageIds)
+    {
+    }
+
+    /** 创建任务时选择“向学生公布”：把已有任务绑定为已发布的预习环节。 */
+    public record PrestudyTaskBind(
+            Long bindingId,
+            Long lessonId,
+            Long unitId,
+            String stageKind,
+            Long refId,
+            String title,
+            String opensAt,
+            String closesAt)
+    {
+    }
+
     /** 讨论话题（DISCUSSION 环节）创建请求。 */
     public record DiscussionTopic(
             Long bindingId,
@@ -151,6 +200,7 @@ public final class Group3Requests
             String category,
             String knowledgePoint,
             String publishScope,
+            List<Long> publishUserIds,
             String opensAt,
             String closesAt,
             Boolean allowAnonymous,

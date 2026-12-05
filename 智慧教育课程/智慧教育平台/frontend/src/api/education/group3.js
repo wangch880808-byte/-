@@ -249,6 +249,16 @@ export function listDiscussionFolders(bindingId) {
   return request({ url: '/education/group3/discussion-folders', method: 'get', params: { bindingId } })
 }
 
+/** 讨论区可指定学生名单（当前教学班有效在班学生） */
+export function listDiscussionMembers(bindingId) {
+  return request({ url: '/education/group3/discussions/members', method: 'get', params: { bindingId } })
+}
+
+/** 删除自己发布的讨论话题 */
+export function deleteDiscussion(topicId, bindingId) {
+  return request({ url: `/education/group3/discussions/${topicId}`, method: 'delete', params: { bindingId } })
+}
+
 /** 新建讨论文件夹（body：bindingId、name） */
 export function createDiscussionFolder(data) {
   return request({ url: '/education/group3/discussion-folders', method: 'post', data })
@@ -579,6 +589,86 @@ export function saveStageIdeologyPoints(data) {
 export function getClassCompletion(bindingId) {
   return request({
     url: '/education/group3/analytics/class-completion',
+    method: 'get',
+    params: { bindingId }
+  })
+}
+
+/* ---------- P0 预习环节大纲：按章/节组织，按课次发布 ---------- */
+
+/** 教师预习大纲：章节树 + 小节下的环节与发布状态 */
+export function getPrepareOutline(bindingId) {
+  return request({
+    url: '/education/group3/prepare/outline',
+    method: 'get',
+    params: { bindingId }
+  })
+}
+
+/** 在大纲小节下创建预习环节 */
+export function createPrestudyStage(data) {
+  return request({ url: '/education/group3/prepare/stages', method: 'post', data })
+}
+
+/** 修改预习环节标题或排序 */
+export function updatePrestudyStage(stageId, data) {
+  return request({ url: `/education/group3/prepare/stages/${stageId}`, method: 'patch', data })
+}
+
+/** 删除（归档）预习环节 */
+export function deletePrestudyStage(stageId, bindingId) {
+  return request({
+    url: `/education/group3/prepare/stages/${stageId}`,
+    method: 'delete',
+    params: { bindingId }
+  })
+}
+
+/** 创建任务时选择“向学生公布”：把已有任务绑定为已发布的预习环节 */
+export function bindPrestudyTask(data) {
+  return request({ url: '/education/group3/prepare/tasks/bind', method: 'post', data })
+}
+
+/** 按课次发布预习环节 */
+export function publishPrestudyStages(lessonId, data) {
+  return request({
+    url: `/education/group3/prepare/lessons/${lessonId}/publish`,
+    method: 'post',
+    data
+  })
+}
+
+/** 按课次撤回预习环节 */
+export function withdrawPrestudyStages(lessonId, data) {
+  return request({
+    url: `/education/group3/prepare/lessons/${lessonId}/withdraw`,
+    method: 'post',
+    data
+  })
+}
+
+/** 撤回未关联课次的环节。 */
+export function withdrawPrestudyStage(stageId, data) {
+  return request({
+    url: `/education/group3/prepare/stages/${stageId}/withdraw`,
+    method: 'post',
+    data
+  })
+}
+
+/** 学生预习大纲：章 -> 节 -> 环节（仅返回教师已公布的环节） */
+export function getStudentPrestudyOutline(bindingId) {
+  return request({
+    url: '/education/group3/student/prestudy/outline',
+    method: 'get',
+    params: { bindingId }
+  })
+}
+
+/** 学生预习环节详情：未开放时服务端返回 423 */
+export function getStudentPrestudyStage(stageId, bindingId) {
+  return request({
+    url: `/education/group3/student/prestudy/stages/${stageId}`,
     method: 'get',
     params: { bindingId }
   })

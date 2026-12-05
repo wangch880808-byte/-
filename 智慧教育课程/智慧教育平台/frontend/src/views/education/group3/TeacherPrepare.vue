@@ -21,14 +21,10 @@
       <div class="prepare-head">
         <div>
           <h2 class="prepare-title">课前准备</h2>
-          <p class="prepare-sub">
-            {{ current ? `${current.courseTitle} · ${current.className}` : '请选择课程与教学班' }}
-          </p>
-          <p class="prepare-help">
-            环节按「课程 / 教学班 / 上课日期」分成一堂堂课，每堂课内部从 1 重新编号；切换上方课堂或教学班即可编排另一堂课。
-          </p>
         </div>
         <div class="prepare-actions">
+          <el-button @click="openHistory">选择课次</el-button>
+          <el-button @click="openPrestudyOutline">预习大纲</el-button>
           <el-button @click="openPlanPackages">备课包</el-button>
           <el-button @click="openCreate('plan')">保存备课方案</el-button>
           <el-button @click="openMaterialCreate">发布资料阅读</el-button>
@@ -36,6 +32,14 @@
           <el-button type="primary" @click="openCreate('quiz')">发布预习任务</el-button>
         </div>
       </div>
+
+      <TeacherPrestudyOutline
+        ref="prestudyOutlineRef"
+        :binding-id="bindingId"
+        :lessons="overview.lessons || []"
+        :question-versions="overview.questionVersions || []"
+        :material-versions="overview.materialVersions || []"
+      />
 
       <el-row :gutter="12" class="stat-row">
         <el-col v-for="item in statCards" :key="item.label" :xs="12" :sm="6" :md="4">
@@ -51,9 +55,17 @@
           <el-card shadow="never" class="panel">
             <template #header>
               <div class="panel-head">
-                <span class="panel-title">时间轴</span>
+                <span class="panel-title">课次环节</span>
+                <el-tag
+                  v-if="lessonDisplayLabel"
+                  size="small"
+                  :type="isHistoryLesson ? 'info' : 'success'"
+                  effect="plain"
+                >
+                  {{ lessonDisplayLabel }} · {{ isHistoryLesson ? '历史课次' : '本堂课' }}
+                </el-tag>
                 <div class="panel-tools">
-                  <span class="edu-hint">按开放时间排列</span>
+                  <span class="edu-hint">按课次查看环节</span>
                   <el-select v-model="filter" style="width: 160px">
                     <el-option
                       v-for="item in filterOptions"
@@ -63,7 +75,7 @@
                     />
                   </el-select>
                   <el-radio-group v-model="viewMode">
-                    <el-radio-button value="timeline">时间轴</el-radio-button>
+                    <el-radio-button value="timeline">卡片</el-radio-button>
                     <el-radio-button value="list">列表</el-radio-button>
                   </el-radio-group>
                   <el-button @click="openRemovedStages">已删除</el-button>
@@ -81,7 +93,7 @@
                     <template v-if="group.key !== 'unscheduled'">
                       <el-tooltip
                         v-if="group.progress"
-                        :content="`本堂课 ${group.progress.stageCount} 个任务点；${group.progress.completedAll} / ${group.progress.studentCount} 名学生已完成全部任务点`"
+                        :content="`当前课次 ${group.progress.stageCount} 个任务点；${group.progress.completedAll} / ${group.progress.studentCount} 名学生已完成全部任务点`"
                         placement="top"
                       >
                         <span class="day-progress">
@@ -103,8 +115,8 @@
 
                   <div v-for="node in group.nodes" :key="node.key" class="tl-item">
                     <div class="tl-time">
-                      <strong>{{ formatClock(node.time) }}</strong>
-                      <span>{{ node.closesAt ? '至 ' + formatClock(node.closesAt) : '开放' }}</span>
+                      <strong>{{ formatDateTime(node.time) }}</strong>
+                      <span>{{ node.closesAt ? '至 ' + formatDateTime(node.closesAt) : '开放' }}</span>
                     </div>
                     <div class="tl-dot" :class="'tone-' + kindOf(node).tone"></div>
                     <div
@@ -125,28 +137,30 @@
                         </span>
                         <el-tag size="small" :type="stateTagType(node.state)">{{ stateLabel(node.state) }}</el-tag>
                         <el-tag v-if="node.private" size="small" type="info">仅自己可见</el-tag>
-                      </div>
-                      <div class="tl-title">{{ node.title }}</div>
-                      <div v-if="node.subtitle" class="tl-subtitle">{{ node.subtitle }}</div>
-                      </div>
-                      <div class="tl-side">
-                      <div v-if="node.tags.length" class="tl-tags">
-                        <el-tag v-for="tag in node.tags" :key="tag" size="small" type="info" effect="plain">
+                        <el-tag v-for="tag in node.tags.slice(0, 2)" :key="tag" size="small" type="info" effect="plain">
                           {{ tag }}
                         </el-tag>
+                        <span v-if="node.tags.length > 2" class="tl-more">+{{ node.tags.length - 2 }}</span>
                       </div>
-                      <div v-if="ideologyOfNode(node).length" class="tl-ideology">
-                        <span class="tl-ideology-label">思政</span>
-                        <el-tag
-                          v-for="point in ideologyOfNode(node)"
-                          :key="point.categoryId"
-                          size="small"
-                          type="warning"
-                          effect="plain"
-                          :title="point.note || point.categoryName"
-                        >
-                          {{ point.categoryName }}
-                        </el-tag>
+                      <div class="tl-title">{{ node.title }}</div>
+                      <div class="tl-subtitle" :title="node.subtitle || ''">{{ node.subtitle || '' }}</div>
+                      </div>
+                      <div class="tl-side">
+                      <div class="tl-ideology">
+                        <template v-if="ideologyOfNode(node).length">
+                          <span class="tl-ideology-label">思政</span>
+                          <el-tag
+                            v-for="point in ideologyOfNode(node).slice(0, 2)"
+                            :key="point.categoryId"
+                            size="small"
+                            type="warning"
+                            effect="plain"
+                            :title="point.note || point.categoryName"
+                          >
+                            {{ point.categoryName }}
+                          </el-tag>
+                          <span v-if="ideologyOfNode(node).length > 2" class="tl-more">+{{ ideologyOfNode(node).length - 2 }}</span>
+                        </template>
                       </div>
                       <div class="tl-actions" @click.stop>
                         <el-button
@@ -182,14 +196,6 @@
                           重新上传
                         </el-button>
                         <el-button
-                          v-if="canRevoke(node)"
-                          link
-                          type="danger"
-                          @click="revokeNode(node)"
-                        >
-                          撤回
-                        </el-button>
-                        <el-button
                           link
                           type="danger"
                           @click="handleRemove(node)"
@@ -197,6 +203,9 @@
                           删除环节
                         </el-button>
                         <el-button link type="primary" @click="selectNode(node)">查看详情</el-button>
+                      </div>
+                      <div class="tl-remaining" :class="{ urgent: node.closesAt && isUrgentClose(node.closesAt) }">
+                        {{ node.closesAt ? remainingText(node.closesAt) : '' }}
                       </div>
                       </div>
                     </div>
@@ -208,7 +217,7 @@
                 v-else
                 description="当前筛选下没有环节"
               >
-                <p class="edu-hint">调整筛选条件，或用右上角「发布预习任务」把资料与习题放到时间轴上</p>
+                <p class="edu-hint">调整筛选条件，或用右上角「发布预习任务」把资料与习题发布到该课次</p>
               </el-empty>
             </template>
 
@@ -428,7 +437,7 @@
                       type="warning"
                       effect="plain"
                     >
-                      {{ point.categoryName }}
+                      {{ point.categoryName }}{{ point.categoryStatus && point.categoryStatus !== '0' ? '（已停用）' : '' }}
                     </el-tag>
                   </div>
                   <div v-for="point in ideologyPoints" :key="'note-' + point.categoryId" class="ideology-note">
@@ -718,11 +727,14 @@
         选择本环节要融入的思政元素，并说明融入方式与教学意图；学生会在对应环节详情中看到这些内容。
       </p>
       <div v-if="ideologyEditorVisible" class="ideology-editor">
-        <div v-for="cat in ideologyCategories" :key="cat.id" class="ideology-editor-row">
-          <el-checkbox v-model="ideologyDraft[cat.id].checked">{{ cat.name }}</el-checkbox>
+        <div v-for="cat in ideologyEditorCategories" :key="cat.id" class="ideology-editor-row">
+          <el-checkbox v-model="ideologyDraft[cat.id].checked" :disabled="cat.disabled">
+            {{ cat.name }}
+            <el-tag v-if="cat.disabled" size="small" type="info" effect="plain">已停用，保存后移除</el-tag>
+          </el-checkbox>
           <el-input
             v-model="ideologyDraft[cat.id].note"
-            :disabled="!ideologyDraft[cat.id].checked"
+            :disabled="cat.disabled || !ideologyDraft[cat.id].checked"
             maxlength="500"
             show-word-limit
             placeholder="融入说明，例如：结合案例讨论科学家精神"
@@ -1016,6 +1028,15 @@
                 :label="item.label"
                 :value="item.value"
               />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="向学生公布">
+            <el-switch v-model="createForm.publishToStudents" />
+            <span class="edu-hint" style="margin-left: 8px">公布后学生端课前学习可见并可直接作答</span>
+          </el-form-item>
+          <el-form-item v-if="createForm.publishToStudents" label="所属小节" required>
+            <el-select v-model="createForm.publishUnitId" filterable placeholder="请选择小节" style="width: 100%">
+              <el-option v-for="item in sectionOptions" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </el-form-item>
           <el-form-item label="导学说明">
@@ -1318,6 +1339,26 @@
         <el-form-item label="资料">
           <strong>{{ publishNode ? publishNode.title : '' }}</strong>
         </el-form-item>
+        <el-form-item label="关联课次" required>
+          <el-select v-model="publishForm.lessonId" placeholder="请选择课次" style="width: 100%">
+            <el-option
+              v-for="item in lessonOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="所属小节" required>
+          <el-select v-model="publishForm.unitId" filterable placeholder="请选择小节" style="width: 100%">
+            <el-option
+              v-for="item in sectionOptions"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="开放时间" required>
           <el-date-picker v-model="publishForm.opensAt" type="datetime" placeholder="请选择开放时间" style="width: 100%" />
         </el-form-item>
@@ -1347,6 +1388,22 @@
         <el-form-item label="截止时间" required>
           <el-date-picker v-model="materialForm.closesAt" type="datetime" placeholder="请选择截止时间" style="width: 100%" />
         </el-form-item>
+        <el-form-item label="向学生公布">
+          <el-switch v-model="materialForm.publishToStudents" />
+          <span class="edu-hint" style="margin-left: 8px">公布后学生端课前学习可见并可直接阅读</span>
+        </el-form-item>
+        <template v-if="materialForm.publishToStudents">
+          <el-form-item label="关联课次" required>
+            <el-select v-model="materialForm.lessonId" placeholder="请选择课次" style="width: 100%">
+              <el-option v-for="item in lessonOptions" :key="item.value" :label="item.label" :value="item.value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="所属小节" required>
+            <el-select v-model="materialForm.publishUnitId" filterable placeholder="请选择小节" style="width: 100%">
+              <el-option v-for="item in sectionOptions" :key="item.value" :label="item.label" :value="item.value" />
+            </el-select>
+          </el-form-item>
+        </template>
         <el-form-item label="资料来源" required>
           <el-radio-group v-model="materialForm.source">
             <el-radio-button value="existing">选择已有资料</el-radio-button>
@@ -1463,6 +1520,17 @@
             <el-option v-for="item in lessonOptions" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
+        <template v-if="!editingDiscussionId">
+          <el-form-item label="向学生公布">
+            <el-switch v-model="discussionForm.publishToStudents" />
+            <span class="edu-hint" style="margin-left: 8px">公布后学生端课前学习可见并可参与讨论</span>
+          </el-form-item>
+          <el-form-item v-if="discussionForm.publishToStudents" label="所属小节" required>
+            <el-select v-model="discussionForm.publishUnitId" filterable placeholder="请选择小节" style="width: 100%">
+              <el-option v-for="item in sectionOptions" :key="item.value" :label="item.label" :value="item.value" />
+            </el-select>
+          </el-form-item>
+        </template>
         <el-row :gutter="12">
           <el-col :xs="24" :sm="12">
             <el-form-item label="开放时间" required>
@@ -1511,6 +1579,26 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="historyVisible" title="选择课次" width="440px" append-to-body>
+      <p class="edu-hint">选择一个课次，确定后下方环节与统计只显示该课次的内容。</p>
+      <el-radio-group v-model="historyDraftKey" class="history-list">
+        <el-radio v-for="item in lessonSessions" :key="item.key" :value="item.key" border>
+          <span class="history-label">
+            {{ item.title }}
+            <el-tag v-if="item.key === currentLessonKey" size="small" type="success">本堂课</el-tag>
+          </span>
+          <span class="edu-hint">
+            {{ item.dateLabel }} · {{ item.total }} 个环节<template v-if="item.total > item.numbered">（{{ item.numbered }} 个已编号）</template>
+          </span>
+        </el-radio>
+      </el-radio-group>
+      <el-empty v-if="!lessonSessions.length" description="暂无可选择的课次" :image-size="60" />
+      <template #footer>
+        <el-button @click="historyVisible = false">取消</el-button>
+        <el-button type="primary" :disabled="!historyDraftKey" @click="applyHistoryLesson">确定</el-button>
+      </template>
+    </el-dialog>
+
     <input
       ref="reuploadInput"
       type="file"
@@ -1526,9 +1614,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import Group3ContextBar from './Group3ContextBar.vue'
+import TeacherPrestudyOutline from './TeacherPrestudyOutline.vue'
 import { useGroup3Binding } from './useGroup3Binding'
 import { PROCESSING_LABELS, PROCESSING_STATUS, RELEASE_SOURCE } from './constants'
 import {
+  bindPrestudyTask,
   createDiscussion,
   createDiscussionFolder,
   createDiscussionPost,
@@ -1543,6 +1633,7 @@ import {
   getClassCompletion,
   getDiscussion,
   getOverview,
+  getPrepareOutline,
   getStageIdeologyPoints,
   getVersion,
   getVersionPage,
@@ -1557,7 +1648,9 @@ import {
   restoreStage,
   revokeRelease,
   saveStageIdeologyPoints,
-  updateStage
+  updateStage,
+  withdrawPrestudyStage,
+  withdrawPrestudyStages
 } from '@/api/education/group3'
 
 const KINDS = {
@@ -1566,6 +1659,57 @@ const KINDS = {
   DISCUSSION: { label: '讨论环节', tone: 'purple', icon: '◍' },
   PLAN: { label: '备课包', tone: 'amber', icon: '◈' },
   DRAFT: { label: '待编排资料', tone: 'slate', icon: '◌' }
+}
+
+/** 预习环节发布记录：以 publish 的课次与时间窗为准，供时间轴归组与撤回联动。 */
+const outlineStages = ref([])
+const now = ref(Date.now())
+let remainingTimer = null
+const stageIndex = computed(() => {
+  const map = {}
+  outlineStages.value.forEach(stage => {
+    if (!stage || stage.publishId == null) return
+    if (stage.stageKind === 'RESOURCE' && stage.releaseId != null) {
+      map[`RESOURCE_RELEASE:${stage.releaseId}`] = stage
+    }
+    if (stage.refId != null) {
+      map[`${stage.stageKind}_REF:${stage.refId}`] = stage
+    }
+    if (stage.assignmentId != null) {
+      map[`QUIZ_ID:${stage.assignmentId}`] = stage
+    }
+    if (stage.topicId != null) {
+      map[`DISCUSSION_ID:${stage.topicId}`] = stage
+    }
+  })
+  return map
+})
+
+function stageOfNode(kind, meta) {
+  const index = stageIndex.value
+  if (kind === 'MATERIAL') {
+    if (meta.releaseId != null && index[`RESOURCE_RELEASE:${meta.releaseId}`]) {
+      return index[`RESOURCE_RELEASE:${meta.releaseId}`]
+    }
+    return meta.versionId != null ? index[`RESOURCE_REF:${meta.versionId}`] || null : null
+  }
+  if (kind === 'QUIZ') {
+    const id = meta.assignmentId != null ? meta.assignmentId : meta.id
+    return id != null ? index[`QUIZ_ID:${id}`] || index[`QUIZ_REF:${id}`] || null : null
+  }
+  if (kind === 'DISCUSSION') {
+    const id = meta.topicId != null ? meta.topicId : meta.id
+    return id != null ? index[`DISCUSSION_ID:${id}`] || index[`DISCUSSION_REF:${id}`] || null : null
+  }
+  return null
+}
+
+function stageMetaFields(stage) {
+  return {
+    stageId: stage ? stage.stageId : null,
+    stageKind: stage ? stage.stageKind : null,
+    publishedLessonId: stage ? stage.publishedLessonId : null
+  }
 }
 
 const STATE_LABELS = {
@@ -1620,18 +1764,26 @@ const filter = ref('all')
 const viewMode = ref('timeline')
 const pageLoading = ref(false)
 const errorText = ref('')
+const selectedLessonKey = ref('')
+const historyVisible = ref(false)
+const historyDraftKey = ref('')
 
 let syncing = false
 
 watch(bindingId, () => {
-  if (!syncing) loadData()
+  if (!syncing) {
+    selectedLessonKey.value = ''
+    loadData()
+  }
 })
 
 onMounted(() => {
   refresh()
+  remainingTimer = setInterval(() => { now.value = Date.now() }, 60000)
 })
 
 onBeforeUnmount(() => {
+  if (remainingTimer) clearInterval(remainingTimer)
   clearPreviewUrls()
 })
 
@@ -1658,23 +1810,29 @@ async function loadData() {
     nodes.value = []
     ideologyMap.value = {}
     classCompletion.value = null
+    outlineStages.value = []
+    selectedLessonKey.value = ''
     return
   }
   pageLoading.value = true
   errorText.value = ''
   const requested = String(bindingId.value)
   try {
-    const [overviewRes, taskRes, planRes, discussionRes, folderRes, ideologyRes, completionRes] = await Promise.all([
+    const [overviewRes, taskRes, planRes, discussionRes, folderRes, ideologyRes, completionRes, outlineRes] = await Promise.all([
       getOverview(bindingId.value),
       listPreviewTasks(bindingId.value),
       listPlans(bindingId.value),
       listDiscussions(bindingId.value).catch(() => ({ data: [] })),
       listDiscussionFolders(bindingId.value).catch(() => ({ data: [] })),
       getStageIdeologyPoints({ bindingId: bindingId.value }).catch(() => null),
-      getClassCompletion(bindingId.value).catch(() => null)
+      getClassCompletion(bindingId.value).catch(() => null),
+      getPrepareOutline(bindingId.value).catch(() => null)
     ])
     if (String(bindingId.value) !== requested) return
     overview.value = overviewRes.data || {}
+    outlineStages.value = outlineRes && outlineRes.data && Array.isArray(outlineRes.data.stages)
+      ? outlineRes.data.stages
+      : []
     taskRows.value = Array.isArray(taskRes.data) ? taskRes.data : []
     planRows.value = Array.isArray(planRes.data) ? planRes.data : []
     discussionRows.value = listRows(discussionRes.data)
@@ -1686,6 +1844,7 @@ async function loadData() {
       collectTeacherNodes(overview.value, taskRows.value, discussionRows.value),
       current.value
     )
+    syncSelectedLesson()
   } catch (e) {
     if (!e || !e.cancelled) {
       errorText.value = e && e.message ? e.message : '课前时间轴加载失败'
@@ -1695,6 +1854,8 @@ async function loadData() {
       discussionRows.value = []
       discussionFolders.value = []
       nodes.value = []
+      outlineStages.value = []
+      selectedLessonKey.value = ''
     }
   } finally {
     pageLoading.value = false
@@ -1817,6 +1978,16 @@ const activePlans = computed(() =>
   planRows.value.filter(plan => String(plan.status || '').toUpperCase() !== 'ARCHIVED')
 )
 
+const prestudyOutlineRef = ref(null)
+
+function openPrestudyOutline() {
+  if (!bindingId.value) {
+    ElMessage.warning('请先选择课程与教学班')
+    return
+  }
+  if (prestudyOutlineRef.value) prestudyOutlineRef.value.open()
+}
+
 function openPlanPackages() {
   planPackagesVisible.value = true
 }
@@ -1863,6 +2034,36 @@ function formatClock(value) {
   if (Number.isNaN(date.getTime())) return '--:--'
   const pad = number => String(number).padStart(2, '0')
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function formatDateTime(value) {
+  if (!value) return '--'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '--'
+  const pad = number => String(number).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function remainingText(value) {
+  if (!value) return ''
+  const end = new Date(value).getTime()
+  if (Number.isNaN(end)) return ''
+  const diff = end - now.value
+  if (diff <= 0) return '已截止'
+  const totalMinutes = Math.floor(diff / 60000)
+  if (totalMinutes <= 0) return '剩余不足 1 分钟'
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  if (hours <= 0) return `剩余 ${minutes} 分钟`
+  return `剩余 ${hours} 小时 ${minutes} 分钟`
+}
+
+function isUrgentClose(value) {
+  if (!value) return false
+  const end = new Date(value).getTime()
+  if (Number.isNaN(end)) return false
+  const diff = end - now.value
+  return diff > 0 && diff <= 24 * 60 * 60 * 1000
 }
 
 function formatTime(value) {
@@ -1971,6 +2172,7 @@ function collectTeacherNodes(ov, taskList, discussionList) {
     if (!ownDraft && !released) return
     const tags = [`V${item.versionNo || 1}`, `${Number(item.pageCount || 0)} 页`]
     if (item.mediaKind) tags.push(item.mediaKind)
+    const stage = stageOfNode('MATERIAL', item)
     const base = {
       id: item.versionId,
       resourceId: item.resourceId,
@@ -1981,7 +2183,7 @@ function collectTeacherNodes(ov, taskList, discussionList) {
       closesAt: item.closesAt || null,
       time: item.opensAt || item.createdAt || null,
       tags,
-      meta: item
+      meta: { ...item, ...stageMetaFields(stage) }
     }
     if (status === 'FAILED') {
       result.push(makeNode({
@@ -2029,6 +2231,7 @@ function collectTeacherNodes(ov, taskList, discussionList) {
       : timeState(row.opensAt, row.closesAt, now)
     const tags = [`${items.length} 道题`]
     if (row.lessonId && (ov.lessons || []).some(item => Number(item.lessonId) === Number(row.lessonId))) tags.push('已关联课次')
+    const stage = stageOfNode('QUIZ', row)
     result.push(makeNode({
       key: `quiz-${row.assignmentId}`,
       kind: 'QUIZ',
@@ -2042,6 +2245,7 @@ function collectTeacherNodes(ov, taskList, discussionList) {
       tags,
       meta: {
         ...row,
+        ...stageMetaFields(stage),
         itemCount: items.length,
         submissionCount: row.submissionCount,
         targetCount: row.targetCount,
@@ -2053,6 +2257,9 @@ function collectTeacherNodes(ov, taskList, discussionList) {
   ;(discussionList || []).forEach(row => {
     const status = String(row.status || '').toUpperCase()
     if (status === 'ARCHIVED') return
+    const stage = stageOfNode('DISCUSSION', row)
+    // 只有教师编排过的讨论（有环节记录）或教师草稿才算环节；学生自发话题不进时间轴。
+    if (!stage && status !== 'DRAFT') return
     const state = status === 'DRAFT'
       ? status
       : (String(row.state || '').toUpperCase() || timeState(row.opensAt, row.closesAt, now))
@@ -2072,7 +2279,7 @@ function collectTeacherNodes(ov, taskList, discussionList) {
       time: row.opensAt || row.createdAt || null,
       state,
       tags,
-      meta: row
+      meta: { ...row, ...stageMetaFields(stage) }
     }))
   })
 
@@ -2088,17 +2295,17 @@ function isNumberedStage(node) {
 }
 
 function stageGroupKey(node, context) {
-  const dateKey = dayKeyOf(node.opensAt || node.time)
-  if (!dateKey) return ''
-  return `${dateKey}|${context ? context.bindingId : bindingId.value}`
+  const lessonId = lessonIdOfNode(node)
+  if (!lessonId) return ''
+  return `${lessonId}|${context ? context.bindingId : bindingId.value}`
 }
 
 function stageGroupLabel(node, context) {
-  const date = new Date(node.opensAt || node.time)
-  const dateText = Number.isNaN(date.getTime())
-    ? '未安排时间'
-    : `${date.getMonth() + 1} 月 ${date.getDate()} 日`
-  return context ? `${dateText} · ${context.courseTitle} · ${context.className}` : dateText
+  const lessonId = lessonIdOfNode(node)
+  const lesson = (overview.value.lessons || [])
+    .find(item => String(item.lessonId) === lessonId)
+  if (lesson && lesson.title) return lesson.title
+  return context ? `${context.courseTitle} · ${context.className}` : '未关联课次'
 }
 
 function numberStages(nodeList, context) {
@@ -2164,29 +2371,136 @@ function filterNodes(nodeList, value) {
   return nodeList.filter(node => node.state === value)
 }
 
-function groupNodesByDay(nodeList, now) {
-  const dated = nodeList.filter(node => node.time && dayKeyOf(node.time))
-  const undated = nodeList.filter(node => !node.time || !dayKeyOf(node.time))
-  dated.sort((a, b) => new Date(a.time) - new Date(b.time))
-  const groups = []
-  const index = new Map()
-  dated.forEach(node => {
-    const key = dayKeyOf(node.time)
-    if (!index.has(key)) {
-      index.set(key, groups.length)
-      groups.push({ key, label: dayLabelOf(node.time, now), nodes: [] })
-    }
-    groups[index.get(key)].nodes.push(node)
-  })
-  if (undated.length) {
-    groups.unshift({ key: 'unscheduled', label: '待编排 · 学生不可见', nodes: undated })
-  }
-  return groups
-}
-
 /* ---------- 视图数据 ---------- */
 
-const visibleNodes = computed(() => filterNodes(nodes.value, filter.value))
+/* ---------- 本堂课 / 历史课次 ---------- */
+
+const sortedLessons = computed(() => (overview.value.lessons || []).slice().sort((a, b) => {
+  const ta = a.scheduledAt ? new Date(a.scheduledAt).getTime() : Number.MAX_SAFE_INTEGER
+  const tb = b.scheduledAt ? new Date(b.scheduledAt).getTime() : Number.MAX_SAFE_INTEGER
+  return ta - tb
+}))
+
+/** 默认课次：优先今天；当天没有则取日期距离今天最近的一次课。 */
+function defaultLessonKey() {
+  const lessons = sortedLessons.value
+  if (!lessons.length) return ''
+  const dated = lessons.filter(item => item.scheduledAt)
+  if (!dated.length) return String(lessons[0].lessonId)
+  const todayKey = dayKeyOf(serverNow.value || new Date())
+  const today = dated.find(item => dayKeyOf(item.scheduledAt) === todayKey)
+  if (today) return String(today.lessonId)
+  const todayStamp = new Date(`${todayKey}T00:00:00`).getTime()
+  const nearest = dated.slice().sort((a, b) => {
+    const da = Math.abs(new Date(a.scheduledAt).getTime() - todayStamp)
+    const db = Math.abs(new Date(b.scheduledAt).getTime() - todayStamp)
+    return da - db
+  })[0]
+  return nearest ? String(nearest.lessonId) : ''
+}
+
+function syncSelectedLesson() {
+  const keys = sortedLessons.value.map(item => String(item.lessonId))
+  if (!keys.length) {
+    selectedLessonKey.value = ''
+    return
+  }
+  if (!keys.includes(selectedLessonKey.value)) {
+    selectedLessonKey.value = defaultLessonKey()
+  }
+}
+
+const currentLessonKey = computed(() => defaultLessonKey())
+
+/** 环节所属课次：优先使用环节自身 lessonId，其次按开放日期匹配，最后归入默认课次。 */
+function lessonIdOfNode(node) {
+  const meta = node.meta || {}
+  // 已发布环节以发布记录的课次为唯一依据，避免按日期推断造成归属漂移。
+  if (meta.publishedLessonId != null && meta.publishedLessonId !== '') {
+    return String(meta.publishedLessonId)
+  }
+  const explicit = meta.lessonId
+  if (explicit != null && explicit !== '') return String(explicit)
+  if (node.time) {
+    const dateKey = dayKeyOf(node.time)
+    const sameDay = sortedLessons.value.find(item => item.scheduledAt && dayKeyOf(item.scheduledAt) === dateKey)
+    if (sameDay) return String(sameDay.lessonId)
+    const stamp = new Date(node.time).getTime()
+    if (Number.isFinite(stamp)) {
+      const nearest = sortedLessons.value
+        .filter(item => item.scheduledAt)
+        .slice()
+        .sort((a, b) => Math.abs(new Date(a.scheduledAt).getTime() - stamp)
+          - Math.abs(new Date(b.scheduledAt).getTime() - stamp))[0]
+      if (nearest) return String(nearest.lessonId)
+    }
+  }
+  return currentLessonKey.value
+}
+
+const nodesByLesson = computed(() => {
+  const map = new Map()
+  sortedLessons.value.forEach(item => map.set(String(item.lessonId), []))
+  nodes.value.forEach(node => {
+    const key = lessonIdOfNode(node)
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(node)
+  })
+  return map
+})
+
+const lessonSessions = computed(() => sortedLessons.value.map((item, index) => {
+  const key = String(item.lessonId)
+  const list = nodesByLesson.value.get(key) || []
+  return {
+    key,
+    lessonId: item.lessonId,
+    title: item.title || `第 ${index + 1} 次课`,
+    dateLabel: item.scheduledAt ? dayLabelOf(item.scheduledAt, serverNow.value) : '未安排时间',
+    scheduledAt: item.scheduledAt || null,
+    numbered: list.filter(node => node.seq).length,
+    total: list.length
+  }
+}))
+
+const selectedLesson = computed(() =>
+  lessonSessions.value.find(item => item.key === selectedLessonKey.value) || null)
+
+const lessonDisplayLabel = computed(() => (selectedLesson.value ? selectedLesson.value.title : ''))
+
+const isHistoryLesson = computed(() =>
+  Boolean(selectedLessonKey.value) && selectedLessonKey.value !== currentLessonKey.value)
+
+/** 当前展示的课次环节；未关联时间的待编排条目归入默认课次。 */
+const lessonNodes = computed(() => {
+  const key = selectedLessonKey.value
+  if (!key) return nodes.value.slice()
+  return nodesByLesson.value.get(key) || []
+})
+
+function openHistory() {
+  if (!lessonSessions.value.length) {
+    ElMessage.warning('暂无可选择的课次')
+    return
+  }
+  historyDraftKey.value = selectedLessonKey.value || currentLessonKey.value
+  historyVisible.value = true
+}
+
+function applyHistoryLesson() {
+  if (!historyDraftKey.value) {
+    ElMessage.warning('请选择课次')
+    return
+  }
+  selectedLessonKey.value = historyDraftKey.value
+  selectedKey.value = ''
+  detailVisible.value = false
+  historyVisible.value = false
+  const target = lessonSessions.value.find(item => item.key === historyDraftKey.value)
+  ElMessage.success(target ? `已切换到 ${target.title}` : '已切换课次')
+}
+
+const visibleNodes = computed(() => filterNodes(lessonNodes.value, filter.value))
 
 /** 学情接口返回的“环节 → 完成学生集合”，键与环节卡片一致。 */
 const completionStageSets = computed(() => {
@@ -2241,11 +2555,22 @@ function groupCompletion(group) {
   }
 }
 
-const nodeGroups = computed(() => groupNodesByDay(visibleNodes.value, serverNow.value).map(group => ({
-  ...group,
-  progress: groupCompletion(group)
-})))
-const stageGroups = computed(() => buildStageGroups(nodes.value))
+const nodeGroups = computed(() => {
+  if (!visibleNodes.value.length) return []
+  const nodesInLesson = visibleNodes.value.slice().sort((a, b) => {
+    const ta = a.time ? new Date(a.time).getTime() : -Infinity
+    const tb = b.time ? new Date(b.time).getTime() : -Infinity
+    if (tb !== ta) return tb - ta
+    return String(a.key).localeCompare(String(b.key))
+  })
+  const group = {
+    key: selectedLessonKey.value || 'lesson',
+    label: selectedLesson.value ? selectedLesson.value.dateLabel : '当前课次',
+    nodes: nodesInLesson
+  }
+  return [{ ...group, progress: groupCompletion(group) }]
+})
+const stageGroups = computed(() => buildStageGroups(lessonNodes.value))
 const stageTotal = computed(() => stageGroups.value.reduce((sum, group) => sum + group.nodes.length, 0))
 const nodeIndex = computed(() => {
   const map = {}
@@ -2265,6 +2590,17 @@ const ideologyDraft = reactive({})
 const ideologyMap = ref({})
 let ideologyToken = 0
 
+/** 编辑弹窗里同时保留“已停用但已保存”的元素，避免保存时无提示丢失。 */
+const ideologyEditorCategories = computed(() => {
+  const list = ideologyCategories.value.map(cat => ({ ...cat, disabled: false }))
+  ideologyPoints.value.forEach(point => {
+    if (!list.some(cat => String(cat.id) === String(point.categoryId))) {
+      list.push({ id: point.categoryId, name: point.categoryName, disabled: true })
+    }
+  })
+  return list
+})
+
 function buildIdeologyMap(rows) {
   const map = {}
   ;(rows || []).forEach(row => {
@@ -2275,29 +2611,24 @@ function buildIdeologyMap(rows) {
   return map
 }
 
-/** 环节卡片上展示的思政元素；与环节详情使用同一套 stageKind/stageId 规则。 */
+const IDEOLOGY_STAGE_KINDS = ['RESOURCE', 'QUIZ', 'DISCUSSION']
+
+function ideologyStageKindOf(node) {
+  if (!node) return null
+  const kind = (node.meta && node.meta.stageKind) || (node.kind === 'MATERIAL' ? 'RESOURCE' : node.kind)
+  return IDEOLOGY_STAGE_KINDS.includes(kind) ? kind : null
+}
+
+/** 环节卡片上展示的思政元素；与环节详情统一按 edu_preview_stage.id 绑定。 */
 function ideologyOfNode(node) {
-  if (!node) return []
-  if (node.kind === 'MATERIAL') {
-    const resourceId = (node.meta && node.meta.resourceId) || node.resourceId
-    return resourceId ? ideologyMap.value[`RESOURCE:${resourceId}`] || [] : []
-  }
-  if (node.kind === 'QUIZ' || node.kind === 'DISCUSSION') {
-    return node.id ? ideologyMap.value[`${node.kind}:${node.id}`] || [] : []
-  }
-  return []
+  const target = ideologyStageOf(node)
+  return target ? ideologyMap.value[`${target.stageKind}:${target.stageId}`] || [] : []
 }
 
 function ideologyStageOf(node) {
-  if (!node) return null
-  if (node.kind === 'MATERIAL') {
-    const resourceId = (node.meta && node.meta.resourceId) || node.resourceId
-    return resourceId ? { stageKind: 'RESOURCE', stageId: resourceId } : null
-  }
-  if (node.kind === 'QUIZ' || node.kind === 'DISCUSSION') {
-    return node.id ? { stageKind: node.kind, stageId: node.id } : null
-  }
-  return null
+  const stageId = node && node.meta ? node.meta.stageId : null
+  const stageKind = ideologyStageKindOf(node)
+  return stageId && stageKind ? { stageKind, stageId } : null
 }
 
 const ideologyTarget = computed(() => ideologyStageOf(selectedNode.value))
@@ -2342,7 +2673,7 @@ async function openIdeologyEditor() {
     }
   }
   Object.keys(ideologyDraft).forEach(key => { delete ideologyDraft[key] })
-  ideologyCategories.value.forEach(cat => {
+  ideologyEditorCategories.value.forEach(cat => {
     ideologyDraft[cat.id] = { checked: false, note: '' }
   })
   ideologyPoints.value.forEach(point => {
@@ -2354,8 +2685,8 @@ async function openIdeologyEditor() {
 async function saveIdeologyPoints() {
   const target = ideologyTarget.value
   if (!target || !bindingId.value) return
-  const points = ideologyCategories.value
-    .filter(cat => ideologyDraft[cat.id] && ideologyDraft[cat.id].checked)
+  const points = ideologyEditorCategories.value
+    .filter(cat => !cat.disabled && ideologyDraft[cat.id] && ideologyDraft[cat.id].checked)
     .map(cat => ({ categoryId: cat.id, note: (ideologyDraft[cat.id].note || '').trim() }))
   ideologySaving.value = true
   try {
@@ -2387,18 +2718,20 @@ const displayStageGroups = computed(() => {
   return stageGroups.value
 })
 
-const stageTrackTitle = computed(() => (selectedGroup.value ? '本堂课环节' : '按堂课编排'))
+const stageTrackTitle = computed(() => (selectedGroup.value
+  ? (isHistoryLesson.value ? '历史课次环节' : '本堂课环节')
+  : '按堂课编排'))
 
 const stageTrackHint = computed(() => (selectedGroup.value
   ? `共 ${selectedGroup.value.nodes.length} 个环节 · 序号只在这一堂课内排序`
-  : `共 ${stageGroups.value.length} 堂课 / ${stageTotal.value} 个环节 · 换班级、换课程、换日期都从 1 重新编号`))
+  : `共 ${stageGroups.value.length} 个课次 / ${stageTotal.value} 个环节 · 换班级、换课程、换课次都从 1 重新编号`))
 
 const statCards = computed(() => [
-  { label: '本堂课环节（已编号）', value: nodes.value.filter(node => node.seq).length, warn: false },
-  { label: '资料阅读', value: nodes.value.filter(node => node.kind === 'MATERIAL').length, warn: false },
-  { label: '预习习题', value: nodes.value.filter(node => node.kind === 'QUIZ').length, warn: false },
-  { label: '讨论环节', value: nodes.value.filter(node => node.kind === 'DISCUSSION').length, warn: false },
-  { label: '待编排 / 失败', value: nodes.value.filter(node => node.kind === 'DRAFT').length, warn: nodes.value.some(node => node.kind === 'DRAFT') }
+  { label: '当前课次环节（已编号）', value: lessonNodes.value.filter(node => node.seq).length, warn: false },
+  { label: '资料阅读', value: lessonNodes.value.filter(node => node.kind === 'MATERIAL').length, warn: false },
+  { label: '预习习题', value: lessonNodes.value.filter(node => node.kind === 'QUIZ').length, warn: false },
+  { label: '讨论环节', value: lessonNodes.value.filter(node => node.kind === 'DISCUSSION').length, warn: false },
+  { label: '待编排 / 失败', value: lessonNodes.value.filter(node => node.kind === 'DRAFT').length, warn: lessonNodes.value.some(node => node.kind === 'DRAFT') }
 ])
 
 const detailRows = computed(() => {
@@ -2470,13 +2803,15 @@ const planTemplates = computed(() => {
 })
 
 function isTodayGroup(key) {
-  return key === dayKeyOf(serverNow.value || new Date())
+  if (!key) return false
+  const lesson = lessonSessions.value.find(item => item.key === key)
+  return Boolean(lesson && lesson.scheduledAt
+    && dayKeyOf(lesson.scheduledAt) === dayKeyOf(serverNow.value || new Date()))
 }
 
 function groupCountText(group) {
-  if (group.key === 'unscheduled') return `${group.nodes.length} 个条目`
   const numbered = group.nodes.filter(node => node.seq).length
-  return `本堂课 ${numbered} 个环节${numbered ? ` · 1–${numbered} 号` : ''}`
+  return `${group.nodes.length} 个环节`
     + (group.nodes.length > numbered ? ` · 另有 ${group.nodes.length - numbered} 条待编排` : '')
 }
 
@@ -2816,7 +3151,7 @@ async function openVersions(node) {
 const publishVisible = ref(false)
 const publishing = ref(false)
 const publishNode = ref(null)
-const publishForm = reactive({ opensAt: null, closesAt: null })
+const publishForm = reactive({ opensAt: null, closesAt: null, lessonId: null, unitId: null })
 
 function openPublish(node) {
   if (!node || !node.meta || !node.meta.versionId) {
@@ -2827,6 +3162,10 @@ function openPublish(node) {
   const now = Date.now()
   publishForm.opensAt = new Date(now)
   publishForm.closesAt = new Date(now + 7 * 86400000)
+  publishForm.lessonId = selectedLessonKey.value
+    ? Number(selectedLessonKey.value)
+    : (todayLessonId() || null)
+  publishForm.unitId = sectionOptions.value.length ? Number(sectionOptions.value[0].value) : null
   publishVisible.value = true
 }
 
@@ -2845,6 +3184,14 @@ async function submitPublish() {
     ElMessage.warning('截止时间必须晚于开放时间')
     return
   }
+  if (!publishForm.lessonId) {
+    ElMessage.warning('请选择关联课次')
+    return
+  }
+  if (!publishForm.unitId) {
+    ElMessage.warning('请选择所属小节')
+    return
+  }
   publishing.value = true
   try {
     await createRelease({
@@ -2853,6 +3200,16 @@ async function submitPublish() {
       opensAt: publishForm.opensAt.toISOString(),
       closesAt: publishForm.closesAt.toISOString(),
       source: RELEASE_SOURCE.PREPARE
+    })
+    // 同步生成预习环节，保证时间轴、预习大纲与学生端数量一致。
+    await bindCreatedTask({
+      lessonId: publishForm.lessonId,
+      unitId: publishForm.unitId,
+      stageKind: 'RESOURCE',
+      refId: Number(node.meta.versionId),
+      title: node.title || '资料阅读',
+      opensAt: publishForm.opensAt.toISOString(),
+      closesAt: publishForm.closesAt.toISOString()
     })
     ElMessage.success('环节已发布到时间轴')
     publishVisible.value = false
@@ -2865,7 +3222,9 @@ async function submitPublish() {
 }
 
 async function revokeNode(node) {
-  if (!node || !node.meta || !node.meta.releaseId) return
+  if (!node || !node.meta) return
+  const stageId = node.meta.stageId
+  if (!stageId && !node.meta.releaseId) return
   try {
     await ElMessageBox.confirm(
       `确认撤回「${node.title}」的发布？撤回后学生旧链接立即失效。`,
@@ -2876,7 +3235,17 @@ async function revokeNode(node) {
     return
   }
   try {
-    await revokeRelease(node.meta.releaseId, bindingId.value, '教师从课前时间轴撤回')
+    if (stageId) {
+      // 与预习大纲共用撤回入口：同时撤销发布记录与底层资料发布。
+      const payload = { bindingId: Number(bindingId.value), stageIds: [Number(stageId)] }
+      if (node.meta.publishedLessonId != null && node.meta.publishedLessonId !== '') {
+        await withdrawPrestudyStages(node.meta.publishedLessonId, payload)
+      } else {
+        await withdrawPrestudyStage(stageId, payload)
+      }
+    } else {
+      await revokeRelease(node.meta.releaseId, bindingId.value, '教师从课前时间轴撤回')
+    }
     ElMessage.success('资料已撤回，学生端不再可见')
     await loadData()
   } catch (e) {
@@ -2948,7 +3317,9 @@ const createForm = reactive({
   markReady: true,
   opensAt: new Date(),
   closesAt: new Date(Date.now() + 3 * 86400000),
-  answerOpensAt: new Date(Date.now() + 4 * 86400000)
+  answerOpensAt: new Date(Date.now() + 4 * 86400000),
+  publishToStudents: true,
+  publishUnitId: null
 })
 
 const createSteps = computed(() => (createKind.value === 'quiz'
@@ -2986,6 +3357,62 @@ const lessonOptions = computed(() => (overview.value.lessons || []).map(item => 
   value: Number(item.lessonId),
   label: `${item.title || '未命名课次'}${item.scheduledAt ? ` · ${formatTime(item.scheduledAt)}` : ''}`
 })))
+
+/** 小节选项：用于“向学生公布”时确定环节在预习大纲中的位置。 */
+const sectionOptions = computed(() => {
+  const units = overview.value.outline || []
+  const byId = new Map(units.map(item => [String(item.unitId), item]))
+  return units
+    .filter(item => String(item.unitKind || '').toUpperCase() === 'SECTION')
+    .map(item => {
+      const parent = item.parentUnitId ? byId.get(String(item.parentUnitId)) : null
+      return {
+        value: Number(item.unitId),
+        label: parent ? `${parent.title} · ${item.title}` : item.title
+      }
+    })
+})
+
+/** 默认选中今天的课次，没有则留空由教师选择。 */
+function todayLessonId() {
+  const todayKey = dayKeyOf(new Date())
+  const match = (overview.value.lessons || [])
+    .find(item => item.scheduledAt && dayKeyOf(item.scheduledAt) === todayKey)
+  return match ? Number(match.lessonId) : null
+}
+
+/** 创建任务时把任务绑定为已发布的预习环节（不重复创建底层任务）。 */
+async function bindCreatedTask(payload) {
+  if (!bindingId.value || !payload || !payload.refId) return
+  try {
+    await bindPrestudyTask({
+      bindingId: Number(bindingId.value),
+      lessonId: Number(payload.lessonId),
+      unitId: Number(payload.unitId),
+      stageKind: payload.stageKind,
+      refId: Number(payload.refId),
+      title: payload.title || '',
+      opensAt: payload.opensAt || null,
+      closesAt: payload.closesAt || null
+    })
+    ElMessage.success('已向学生公布，可在学生端课前学习查看')
+  } catch (e) {
+    if (e && e.cancelled) return
+    ElMessage.warning('任务已创建，但向学生公布失败：' + (e && e.message ? e.message : '请稍后在预习大纲中发布'))
+  }
+}
+
+function requirePublishTarget(form) {
+  if (!form.publishUnitId) {
+    ElMessage.warning('向学生公布需要先选择所属小节')
+    return false
+  }
+  if (!form.lessonId) {
+    ElMessage.warning('向学生公布需要先选择关联课次')
+    return false
+  }
+  return true
+}
 
 const filteredMaterials = computed(() => {
   const keyword = materialKeyword.value.trim().toLowerCase()
@@ -3047,7 +3474,7 @@ function openCreate(kind) {
   Object.assign(createForm, {
     title: '',
     instructions: '',
-    lessonId: null,
+    lessonId: kind === 'quiz' ? todayLessonId() : null,
     materialVersionIds: [],
     questionVersionIds: [],
     quizQuestionVersionId: null,
@@ -3057,7 +3484,9 @@ function openCreate(kind) {
     markReady: true,
     opensAt: new Date(now),
     closesAt: new Date(now + (kind === 'quiz' ? 3 : 14) * 86400000),
-    answerOpensAt: new Date(now + 4 * 86400000)
+    answerOpensAt: new Date(now + 4 * 86400000),
+    publishToStudents: true,
+    publishUnitId: null
   })
   materialKeyword.value = ''
   questionKeyword.value = ''
@@ -3126,6 +3555,10 @@ async function submitCreate() {
     ElMessage.warning('请至少选择一份资料或一道题目')
     return
   }
+  if (createKind.value === 'quiz' && createForm.publishToStudents && !requirePublishTarget(createForm)) {
+    createStep.value = 0
+    return
+  }
   submitting.value = true
   let published = 0
   let expected = 1
@@ -3155,6 +3588,17 @@ async function submitCreate() {
         ElMessage.success(publishedCount > 1
           ? `整卷已发布：${publishedCount} 道题统一作答，合计 ${result?.data?.totalScore ?? '—'} 分`
           : '预习习题环节已加入时间轴')
+        if (createForm.publishToStudents && result?.data?.assignmentId) {
+          await bindCreatedTask({
+            lessonId: createForm.lessonId,
+            unitId: createForm.publishUnitId,
+            stageKind: 'QUIZ',
+            refId: result.data.assignmentId,
+            title: createForm.title.trim() || '课前测验',
+            opensAt: createForm.opensAt ? createForm.opensAt.toISOString() : null,
+            closesAt: createForm.closesAt ? createForm.closesAt.toISOString() : null
+          })
+        }
       }
     } else {
       const body = {
@@ -3198,7 +3642,10 @@ const materialForm = reactive({
   opensAt: new Date(),
   closesAt: new Date(Date.now() + 7 * 86400000),
   source: 'existing',
-  versionId: null
+  versionId: null,
+  lessonId: null,
+  publishToStudents: true,
+  publishUnitId: null
 })
 
 function openMaterialCreate() {
@@ -3212,7 +3659,10 @@ function openMaterialCreate() {
     opensAt: new Date(now),
     closesAt: new Date(now + 7 * 86400000),
     source: materialOptions.value.length ? 'existing' : 'upload',
-    versionId: null
+    versionId: null,
+    lessonId: todayLessonId(),
+    publishToStudents: true,
+    publishUnitId: null
   })
   materialFile.value = null
   materialFileList.value = []
@@ -3266,6 +3716,9 @@ async function submitMaterialCreate() {
     ElMessage.warning('请选择要上传的文件')
     return
   }
+  if (materialForm.publishToStudents && !requirePublishTarget(materialForm)) {
+    return
+  }
   const opensAt = materialForm.opensAt.toISOString()
   const closesAt = materialForm.closesAt.toISOString()
   materialSubmitting.value = true
@@ -3297,6 +3750,20 @@ async function submitMaterialCreate() {
       source: RELEASE_SOURCE.PREPARE
     })
     ElMessage.success(converting ? '资料阅读已发布，转换完成后学生可见' : '资料阅读环节已加入时间轴')
+    if (materialForm.publishToStudents && versionId) {
+      const boundTitle = materialForm.title.trim()
+        || ((materialOptions.value.find(item => item.value === Number(versionId)) || {}).title)
+        || '资料阅读'
+      await bindCreatedTask({
+        lessonId: materialForm.lessonId,
+        unitId: materialForm.publishUnitId,
+        stageKind: 'RESOURCE',
+        refId: versionId,
+        title: boundTitle,
+        opensAt,
+        closesAt
+      })
+    }
     materialVisible.value = false
     await loadData()
     selectNodeByVersionId(versionId)
@@ -3354,7 +3821,9 @@ const discussionForm = reactive({
   scoreEnabled: false,
   scoreMax: 10,
   pinned: false,
-  featured: false
+  featured: false,
+  publishToStudents: true,
+  publishUnitId: null
 })
 
 const discussionMeta = computed(() => {
@@ -3444,7 +3913,7 @@ function openDiscussionCreate() {
     category: '',
     knowledgePoint: '',
     folderId: '',
-    lessonId: null,
+    lessonId: todayLessonId(),
     publishScope: 'CLASS',
     opensAt: new Date(now),
     closesAt: new Date(now + 7 * 86400000),
@@ -3454,7 +3923,9 @@ function openDiscussionCreate() {
     scoreEnabled: false,
     scoreMax: 10,
     pinned: false,
-    featured: false
+    featured: false,
+    publishToStudents: true,
+    publishUnitId: null
   })
   newFolderName.value = ''
   discussionVisible.value = true
@@ -3532,6 +4003,9 @@ async function submitDiscussion() {
     ElMessage.warning('截止时间必须晚于开放时间')
     return
   }
+  if (!editingDiscussionId.value && discussionForm.publishToStudents && !requirePublishTarget(discussionForm)) {
+    return
+  }
   discussionFormSubmitting.value = true
   try {
     if (editingDiscussionId.value) {
@@ -3573,6 +4047,7 @@ async function submitDiscussion() {
     })
     const created = (res && res.data) || {}
     const topicId = created.topicId || created.id || null
+    let discussionPublished = false
     if (topicId) {
       try {
         await discussionAction({
@@ -3582,11 +4057,23 @@ async function submitDiscussion() {
           action: 'publish',
           value: null
         })
+        discussionPublished = true
       } catch (err) {
         if (!err || !err.cancelled) {
           ElMessage.warning('话题已保存为草稿，发布未成功：' + (err && err.message ? err.message : '请稍后重试'))
         }
       }
+    }
+    if (discussionPublished && discussionForm.publishToStudents) {
+      await bindCreatedTask({
+        lessonId: discussionForm.lessonId,
+        unitId: discussionForm.publishUnitId,
+        stageKind: 'DISCUSSION',
+        refId: topicId,
+        title,
+        opensAt: opensAt.toISOString(),
+        closesAt: closesAt ? closesAt.toISOString() : null
+      })
     }
     ElMessage.success('讨论环节已加入时间轴')
     discussionVisible.value = false
@@ -3743,10 +4230,9 @@ function submitPostScore(post) {
 }
 .prepare-head {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 12px;
   margin-bottom: 12px;
 }
 .prepare-title {
@@ -3754,22 +4240,36 @@ function submitPostScore(post) {
   font-size: 22px;
   color: #303133;
 }
-.prepare-sub {
-  margin: 8px 0 0;
-  color: #606266;
-  font-size: 15px;
-}
-.prepare-help {
-  margin: 8px 0 0;
-  color: #909399;
-  font-size: 14px;
-  max-width: 760px;
-  line-height: 1.7;
-}
 .prepare-actions {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
+}
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.history-list :deep(.el-radio) {
+  width: 100%;
+  height: auto;
+  margin-right: 0;
+  padding: 8px 12px;
+  align-items: flex-start;
+}
+.history-list :deep(.el-radio__label) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: normal;
+}
+.history-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: #303133;
 }
 .stat-row {
   margin-bottom: 4px;
@@ -3921,7 +4421,7 @@ function submitPostScore(post) {
 }
 .tl-item {
   display: grid;
-  grid-template-columns: 88px 16px 1fr;
+  grid-template-columns: 158px 16px 1fr;
   gap: 10px;
   margin-bottom: 12px;
 }
@@ -3937,6 +4437,18 @@ function submitPostScore(post) {
 .tl-time span {
   font-size: 13px;
   color: #909399;
+}
+.tl-remaining {
+  height: 18px;
+  line-height: 18px;
+  margin: 0;
+  font-size: 12px;
+  color: #909399;
+  text-align: right;
+  white-space: nowrap;
+}
+.tl-remaining.urgent {
+  color: #f56c6c;
 }
 .tl-dot {
   width: 10px;
@@ -3962,9 +4474,10 @@ function submitPostScore(post) {
   background: #909399;
 }
 .tl-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  column-gap: 16px;
+  align-items: start;
   border: 1px solid #ebeef5;
   border-left: 4px solid #c0c4cc;
   border-radius: 8px;
@@ -3974,15 +4487,15 @@ function submitPostScore(post) {
   transition: box-shadow 0.2s, border-color 0.2s;
 }
 .tl-main {
-  flex: 0 1 auto;
+  grid-column: 1;
   min-width: 0;
 }
 .tl-side {
+  grid-column: 2;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  flex: 1 1 auto;
+  align-items: stretch;
+  gap: 8px;
   min-width: 0;
 }
 .tl-card:hover {
@@ -4011,7 +4524,12 @@ function submitPostScore(post) {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  height: 24px;
+}
+.tl-card-head > * {
+  flex: 0 0 auto;
 }
 .tl-seq {
   font-size: 13px;
@@ -4024,26 +4542,34 @@ function submitPostScore(post) {
   margin-top: 8px;
   font-size: 16px;
   font-weight: 600;
+  line-height: 24px;
   color: #303133;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tl-subtitle {
-  margin-top: 6px;
+  margin-top: 4px;
+  height: 18px;
+  line-height: 18px;
   font-size: 13px;
   color: #909399;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tl-tags {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .tl-ideology {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  height: 24px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.tl-more {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: #909399;
 }
 .tl-ideology-label {
   font-size: 13px;
@@ -4057,8 +4583,33 @@ function submitPostScore(post) {
 }
 .tl-actions {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  flex-wrap: nowrap;
   gap: 14px;
+  min-height: 24px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.tl-actions::-webkit-scrollbar {
+  display: none;
+}
+@media (max-width: 1200px) {
+  .tl-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tl-main {
+    grid-column: 1;
+  }
+  .tl-side {
+    grid-column: 1;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .tl-remaining {
+    margin-left: auto;
+  }
 }
 .stage-track {
   background: #fafafa;

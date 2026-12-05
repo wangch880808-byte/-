@@ -17,6 +17,8 @@ const dashboard = ref(null)
 const loading = ref(false)
 const errorMessage = ref('')
 const reviewVisible = ref(false)
+const todoVisible = ref(false)
+const itemsVisible = ref(false)
 const reviewLoading = ref(false)
 const review = ref(null)
 const reviewFilter = ref('wrong')
@@ -174,7 +176,11 @@ function openItem(item) {
     query.topicId = String(item.refId)
   } else if (item.kind === 'QUIZ') {
     query.tab = 'prepare'
-    query.assignmentId = String(item.refId)
+    if (item.stageId) {
+      query.stageId = String(item.stageId)
+    } else {
+      query.assignmentId = String(item.refId)
+    }
   } else {
     query.tab = 'material'
     query.resourceId = String(item.refId)
@@ -223,9 +229,6 @@ defineExpose({ refresh: load })
       <template #header>
         <div class="g3-board-head">
           <span class="g3-board-title">学习进度</span>
-          <span v-if="dashboard?.serverTime" class="g3-board-time">
-            服务端时间 {{ formatTime(dashboard.serverTime) }}
-          </span>
           <el-button
             v-if="!compact && showReview"
             size="small"
@@ -263,65 +266,103 @@ defineExpose({ refresh: load })
           <div class="g3-board-stat"><small>完成率</small><strong>{{ summary.percent }}%</strong></div>
         </div>
 
-        <div class="g3-board-todo">
-          <div class="g3-board-subhead">
-            <span>待办提醒</span>
-            <small>新发布（7 天内）、即将截止（3 天内）或已逾期未完成</small>
-          </div>
-          <div v-if="todos.length" class="g3-board-todo-list">
-            <button
-              v-for="todo in todos"
-              :key="todo.key"
-              type="button"
-              class="g3-board-todo-item"
-              @click="openItem(todo)"
-            >
-              <el-tag size="small" :type="toneType(todo.tone)" effect="light">{{ todo.label }}</el-tag>
-              <span class="g3-board-todo-title">{{ todo.title || '未命名任务' }}</span>
-              <span class="g3-board-todo-kind">{{ kindLabel(todo.kind) }}</span>
-              <span class="g3-board-todo-time">{{ dueText(todo) }}</span>
-            </button>
-          </div>
-          <p v-else class="g3-board-empty">暂无待办任务。</p>
+        <div class="g3-board-entries">
+          <button type="button" class="g3-board-entry" @click="todoVisible = true">
+            <span class="g3-board-entry-main">
+              <span class="g3-board-entry-title">待办提醒</span>
+              <small>新发布（7 天内）、即将截止（3 天内）或已逾期未完成</small>
+            </span>
+            <span class="g3-board-entry-side">
+              <el-tag size="small" :type="todos.length ? 'warning' : 'info'" effect="light">
+                {{ todos.length }} 项
+              </el-tag>
+              <span class="g3-board-entry-arrow">查看</span>
+            </span>
+          </button>
+          <button v-if="!compact" type="button" class="g3-board-entry" @click="itemsVisible = true">
+            <span class="g3-board-entry-main">
+              <span class="g3-board-entry-title">任务点明细</span>
+              <small>按服务端记录统计；未开放任务不计入完成率</small>
+            </span>
+            <span class="g3-board-entry-side">
+              <el-tag size="small" type="info" effect="light">{{ items.length }} 项</el-tag>
+              <span class="g3-board-entry-arrow">查看</span>
+            </span>
+          </button>
         </div>
-
-        <template v-if="!compact">
-          <div class="g3-board-subhead g3-board-subhead-spaced">
-            <span>任务点明细</span>
-            <small>按服务端记录统计；未开放任务不计入完成率</small>
-          </div>
-          <el-table :data="items" size="small" empty-text="暂无任务点" class="g3-board-table">
-            <el-table-column label="类型" width="120">
-              <template #default="{ row }">{{ kindLabel(row.kind) }}</template>
-            </el-table-column>
-            <el-table-column label="任务" min-width="220">
-              <template #default="{ row }">
-                <div class="g3-board-item-title">{{ row.title || '未命名任务' }}</div>
-                <div class="g3-board-item-source">{{ row.source }}</div>
-              </template>
-            </el-table-column>
-            <el-table-column label="状态" width="100">
-              <template #default="{ row }">
-                <el-tag size="small" :type="stateTagType(row.state)" effect="light">
-                  {{ stateLabel(row.state) }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="进度" min-width="180">
-              <template #default="{ row }">
-                <el-progress :percentage="row.progress || 0" :stroke-width="8" />
-                <span class="g3-board-item-hint">{{ row.progressText }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="90" align="right">
-              <template #default="{ row }">
-                <el-button link type="primary" @click="openItem(row)">查看</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </template>
       </div>
     </el-card>
+
+    <el-dialog
+      v-model="todoVisible"
+      title="待办提醒"
+      width="760px"
+      append-to-body
+      class="g3-todo-dialog"
+    >
+      <p class="g3-board-dialog-hint">新发布（7 天内）、即将截止（3 天内）或已逾期未完成</p>
+      <div v-if="todos.length" class="g3-board-todo-list">
+        <button
+          v-for="todo in todos"
+          :key="todo.key"
+          type="button"
+          class="g3-board-todo-item"
+          @click="openItem(todo)"
+        >
+          <el-tag size="small" :type="toneType(todo.tone)" effect="light">{{ todo.label }}</el-tag>
+          <span class="g3-board-todo-title">{{ todo.title || '未命名任务' }}</span>
+          <span class="g3-board-todo-kind">{{ kindLabel(todo.kind) }}</span>
+          <span class="g3-board-todo-time">{{ dueText(todo) }}</span>
+        </button>
+      </div>
+      <p v-else class="g3-board-empty">暂无待办任务。</p>
+      <template #footer>
+        <el-button @click="todoVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-if="!compact"
+      v-model="itemsVisible"
+      title="任务点明细"
+      width="880px"
+      append-to-body
+      class="g3-items-dialog"
+    >
+      <p class="g3-board-dialog-hint">按服务端记录统计；未开放任务不计入完成率</p>
+      <el-table :data="items" size="small" empty-text="暂无任务点" class="g3-board-table">
+        <el-table-column label="类型" width="120">
+          <template #default="{ row }">{{ kindLabel(row.kind) }}</template>
+        </el-table-column>
+        <el-table-column label="任务" min-width="220">
+          <template #default="{ row }">
+            <div class="g3-board-item-title">{{ row.title || '未命名任务' }}</div>
+            <div class="g3-board-item-source">{{ row.source }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="stateTagType(row.state)" effect="light">
+              {{ stateLabel(row.state) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="进度" min-width="180">
+          <template #default="{ row }">
+            <el-progress :percentage="row.progress || 0" :stroke-width="8" />
+            <span class="g3-board-item-hint">{{ row.progressText }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="90" align="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openItem(row)">查看</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="itemsVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-if="!compact && showReview"
@@ -411,7 +452,6 @@ defineExpose({ refresh: load })
 .g3-board-card { margin-bottom: 14px; }
 .g3-board-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .g3-board-title { font-size: 15px; font-weight: 600; color: #303133; }
-.g3-board-time { font-size: 12px; color: #909399; }
 .g3-board-head .el-button { margin-left: 0; }
 .g3-board-head .el-button:first-of-type { margin-left: auto; }
 .g3-board-gap { margin-bottom: 12px; }
@@ -424,12 +464,21 @@ defineExpose({ refresh: load })
 }
 .g3-board-stat small { font-size: 12px; color: #909399; }
 .g3-board-stat strong { font-size: 18px; color: #303133; }
-.g3-board-subhead {
-  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
-  margin: 14px 0 8px; font-size: 13px; font-weight: 600; color: #303133;
+.g3-board-entries {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px;
 }
-.g3-board-subhead small { font-size: 12px; font-weight: 400; color: #909399; }
-.g3-board-subhead-spaced { margin-top: 18px; }
+.g3-board-entry {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  border: 1px solid #ebeef5; border-radius: 8px; background: #fff;
+  padding: 12px 14px; text-align: left; cursor: pointer;
+}
+.g3-board-entry:hover { border-color: #b3d8ff; background: #f5f9ff; }
+.g3-board-entry-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.g3-board-entry-title { font-size: 14px; font-weight: 600; color: #303133; }
+.g3-board-entry-main small { font-size: 12px; color: #909399; }
+.g3-board-entry-side { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.g3-board-entry-arrow { font-size: 12px; color: #409eff; }
+.g3-board-dialog-hint { margin: 0 0 10px; font-size: 12px; color: #909399; }
 .g3-board-todo-list { display: flex; flex-direction: column; gap: 6px; }
 .g3-board-todo-item {
   width: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -451,5 +500,6 @@ defineExpose({ refresh: load })
 .g3-review-body { min-height: 160px; }
 @media (max-width: 900px) {
   .g3-board-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g3-board-entries { grid-template-columns: 1fr; }
 }
 </style>

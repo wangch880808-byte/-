@@ -65,7 +65,7 @@ const groups = computed(() => {
     if (node.time && dayKeyOf(node.time)) dated.push(node)
     else undated.push(node)
   })
-  dated.sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime())
+  dated.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
   const index = new Map()
   const result = []
   dated.forEach(node => {

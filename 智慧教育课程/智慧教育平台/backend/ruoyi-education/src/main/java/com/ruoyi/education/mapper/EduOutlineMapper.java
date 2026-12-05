@@ -57,6 +57,20 @@ public interface EduOutlineMapper {
     int deleteAttachmentsOfMissingUnits(@Param("courseId") Long courseId);
     int setOutlineDirty(@Param("courseId") Long courseId, @Param("dirty") int dirty);
 
+    /* ---------------- 课次与章节联动 ---------------- */
+    java.util.List<Long> activeBindings(@Param("courseId") Long courseId);
+    java.util.List<Map<String, Object>> publishedChapters(@Param("courseId") Long courseId);
+    java.util.List<Map<String, Object>> pendingLessons(@Param("courseId") Long courseId,
+            @Param("bindingId") Long bindingId);
+    Long pendingLessonId(@Param("courseId") Long courseId, @Param("bindingId") Long bindingId,
+            @Param("title") String title);
+    int insertChapterLesson(@Param("courseId") Long courseId, @Param("bindingId") Long bindingId,
+            @Param("unitId") Long unitId, @Param("title") String title, @Param("userId") Long userId);
+    int bindLessonUnit(@Param("lessonId") Long lessonId, @Param("unitId") Long unitId);
+    int renamePendingLessons(@Param("courseId") Long courseId, @Param("oldTitle") String oldTitle,
+            @Param("newTitle") String newTitle);
+    int deletePendingLessons(@Param("courseId") Long courseId, @Param("title") String title);
+
     /* ---------------- 学习进度 ---------------- */
     java.util.List<Long> learnedUnitIds(@Param("courseId") Long courseId, @Param("userId") Long userId);
     Map<String, Object> lastViewed(@Param("courseId") Long courseId, @Param("userId") Long userId);

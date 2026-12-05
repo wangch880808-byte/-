@@ -14,8 +14,8 @@
 | 领域 | 主要入口 | 说明 |
 |---|---|---|
 | 课程建设 | `TeacherStudio.vue`、`/education/group3` | 资料多版本、分页预览、发布/撤回、资料文件夹（新建/改名/上架/下架/打包下载/批量移动）、章节与知识点（内容概览、学生进度、详情、正文）、ZIP 导入导出、题库 Excel 导入导出、题库文件夹（含归档）、题目资源库、课程思政素材库（公共资源库 `kind=IDEOLOGY`） |
-| 课前准备 | `TeacherPrepare.vue`、`/education/group3` | 时间轴编排、备课包管理（查看/删除）、资料阅读、预习任务（整卷多题一次发布、编辑设置、无提交时永久删除）、课堂讨论环节与详情、环节思政融入点、课堂分组“全员完成”进度、已删除环节的查看与恢复 |
-| 学生端 | `StudentMaterials.vue`、`StudentPrestudy.vue`、`StudentDiscussion.vue` | 课程资料（文件夹层级导航）、课前学习/整卷作答、课堂讨论；环节卡片展示思政元素，详情只读展示融入说明；均通过服务端按班级、时间窗和角色过滤 |
+| 课前准备 | `TeacherPrepare.vue`、`TeacherPrestudyOutline.vue`、`/education/group3` | 时间轴编排、按课次分组、备课包管理（查看/删除）、资料阅读、预习任务（整卷多题一次发布、编辑设置、无提交时永久删除）、预习大纲（章节/小节建环节、按课次发布/撤回）、课堂讨论环节与详情、环节思政融入点、课堂分组“全员完成”进度、已删除环节的查看与恢复 |
+| 学生端 | `StudentMaterials.vue`、`StudentPrestudy.vue`、`StudentDiscussion.vue` | 课程资料（文件夹层级导航）、课前学习（按已发布阶段大纲查看环节并作答）、课堂讨论（公开范围、搜索、详情深链）；环节卡片展示思政元素，详情只读展示融入说明；均通过服务端按班级、时间窗和角色过滤 |
 | 学生学习看板 | `StudentProgressBoard.vue`、`/education/group3/student/dashboard`、`/education/group3/student/answer-review` | 汇总视频任务点、预习提交与计分讨论的完成状态；提示新发布/即将截止/逾期任务；解析公布后提供作答回看、错题本与知识点归集；支持个人笔记读取与保存 |
 | 公共教学资源库 | 教师端课程建设中的 `PublicLibrary.vue`、`/education/group3/public/*` | 分类浏览、文件或外链详情、分页预览、收藏、我的提交，并可把公共资源加入当前课程资料；使用独立的 `edu_public_resource_*` 表，不复用课程私有资源表。`kind=IDEOLOGY` 另作课程思政素材库，与教学资源库互相隔离 |
 | 外部契约 | `PublishedResourceProvider`、`PreviewTaskProvider`、`PreviewSubmissionHandler`、`LearningAnalyticsProvider`、`ClassroomResourceProvider` | 供课堂、作业、统计/AI 等下游组读取已发布资源、预习任务与学情数据；`ClassroomResourceProvider` 向第四组课堂模块提供发布校验、匿名签名预览地址与题目快照；提交持久化默认走本地实现，可由 `@Primary` 实现替换 |
@@ -50,6 +50,20 @@
 | 已删除环节 | `GET /stages/removed` | 参数 `bindingId`；返回 `kind`、`stageId`、`title`、`subtitle`、`opensAt`、`closesAt`、`removedAt`、`reason`，按删除时间倒序 |
 | 恢复环节 | `POST /stages/restore` | 请求体 `{bindingId, kind, id}`，`kind` 取 `DISCUSSION/QUIZ/PLAN/MATERIAL/DRAFT`；按类型还原归属与状态，不改变原开放/截止时间 |
 | 删除预习任务 | `DELETE /preview-tasks/{assignmentId}` | 参数 `bindingId`；仅在没有学生提交时永久删除，否则返回 409 并提示改用撤回 |
+| 教师预习大纲 | `GET /prepare/outline` | 参数 `bindingId`；返回课程大纲与各小节下的预习阶段，已发布阶段带 `publishId` 和课次 |
+| 新建预习环节 | `POST /prepare/stages` | 请求体 `{bindingId, unitId, stageKind, refId?, title?, content?, sortOrder?}`；`stageKind` 取 `QUIZ/RESOURCE/DISCUSSION`，讨论会同时创建草稿话题 |
+| 修改预习环节 | `PATCH /prepare/stages/{stageId}` | 请求体 `{bindingId, title?, sortOrder?}`；至少提供一个字段 |
+| 删除预习环节 | `DELETE /prepare/stages/{stageId}` | 参数 `bindingId`；已发布阶段先撤回并归档底层对象 |
+| 绑定已有任务 | `POST /prepare/tasks/bind` | 请求体 `{bindingId, lessonId, unitId, stageKind, refId, title?, opensAt?, closesAt?}`；创建资料/测验/讨论后直接向学生公布时使用 |
+| 按课次发布 | `POST /prepare/lessons/{lessonId}/publish` | 请求体 `{bindingId, stageIds, opensAt, closesAt}`；生成预习任务、资料发布和话题窗口，发布记录是学生端唯一权威 |
+| 按课次撤回 | `POST /prepare/lessons/{lessonId}/withdraw` | 请求体 `{bindingId, stageIds}`；`stageIds` 为空时撤回该课次全部已发布阶段 |
+| 撤回单个阶段 | `POST /prepare/stages/{stageId}/withdraw` | 请求体 `{bindingId}`；撤回后学生端立即变为未开放 |
+| 学生预习大纲 | `GET /student/prestudy/outline` | 参数 `bindingId`；只返回已发布阶段，`state` 为 `NOT_OPEN/OPEN/CLOSED`，不含题目或资料正文 |
+| 学生阶段详情 | `GET /student/prestudy/stages/{stageId}` | 参数 `bindingId`；未发布、未开放或已截止返回 423 |
+| 讨论列表 | `GET /discussions` | 参数 `bindingId`，可选 `view/keyword/searchType/folderId/sort/scope`；`searchType` 取 `TITLE/AUTHOR/REPLIER` |
+| 新建讨论 | `POST /discussions` | 教师创建 `CLASS/COURSE` 草稿；学生创建 `PRIVATE/CLASS/CUSTOM` 已发布话题，`CUSTOM` 需传 `publishUserIds` |
+| 删除讨论 | `DELETE /discussions/{topicId}` | 参数 `bindingId`；学生只能删除自己的话题，教师可删除本班公开话题和自己创建的话题 |
+| 讨论成员 | `GET /discussions/members` | 参数 `bindingId`；返回本班在班学生，供 `CUSTOM` 选择指定人 |
 | 学生笔记 | `GET/PUT /student/note` | 按 `bindingId` 读写本人笔记，请求体 `{bindingId, content}` |
 | 公共资源库 | `GET /public/categories`、`GET /public/resources`、`GET /public/resources/{id}`、`POST /public/resources/{id}/import` 等 | 分类、列表、详情、上传、外链、预览页、下载、收藏、我的提交与加入课程资料；`kind` / `categoryKind` 支持 `IDEOLOGY`，用于课程思政素材库 |
 | 环节思政读取 | `GET /ideology/stage-points` | 参数 `bindingId`；可选 `stageKind` + `stageId`，省略时返回本班全部环节的融入点，供时间轴批量渲染；教师、学生均可读，按各自绑定校验 |
@@ -68,9 +82,12 @@
 - 资料归属：`edu_resource.origin` 区分 `STUDIO`（课程建设）与 `PREPARE`（课前准备）。
 - 发布来源：`edu_resource_class_release.release_source` 按来源独立生效，课程建设与课前准备的发布、撤回互不影响。
 - 课前准备环节的删除是软归档：`QUIZ` 置 `edu_assignment.status=ARCHIVED`（撤回预习任务）；`PLAN` 置 `edu_lesson_plan.status=ARCHIVED`；`DISCUSSION` 置 `edu_discussion_topic.status=ARCHIVED`，`deleted_at` 保持 NULL 以保留回复与评分；`MATERIAL` 结束课前准备发布（`end_kind=REVOKED`、`end_reason='课前准备删除资料环节'`）；`DRAFT` 置 `edu_resource.status=ARCHIVED`。
-- 恢复 `POST /stages/restore` 按类型还原：`QUIZ→PUBLISHED`、`PLAN→READY`、`DISCUSSION→PUBLISHED`、`MATERIAL` 清空对应发布记录的 `ended_*` 字段（该资料须没有其他有效发布）、`DRAFT→ACTIVE`。恢复只还原状态与归属，学生端仍按原开放/截止时间判定可见性。
+- 恢复 `POST /stages/restore` 按类型还原：`QUIZ→PUBLISHED`、`PLAN→READY`、`DISCUSSION→PUBLISHED`、`MATERIAL` 清空对应发布记录的 `ended_*` 字段（该资料须没有其他有效发布）、`DRAFT→ACTIVE`。恢复测验、资料、讨论时会同时把对应 `edu_preview_stage` 恢复为 `READY`，并恢复最近一次 `edu_preview_stage_publish`；学生端仍按原开放/截止时间判定可见性。
 - 已删除列表：`GET /stages/removed` 汇总上述归档记录；`QUIZ` 无删除时间，`removedAt` 为空，`DISCUSSION` 取 `updated_at`，`MATERIAL` 取最近一次结束发布的 `ended_at`，`PLAN/DRAFT` 取记录时间。
 - 预习任务永久删除：`DELETE /preview-tasks/{assignmentId}` 直接删除 `edu_assignment` 及其题目、目标记录，仅允许在没有学生提交时执行；已有提交请改用 `POST /stages/remove`（`kind=QUIZ`）撤回，撤回可恢复。
+- 预习阶段：`edu_preview_stage` 按 `(binding_id, unit_id, sort_order)` 组织，`stage_kind` 为 `RESOURCE/QUIZ/DISCUSSION`，`ref_id` 分别指向资料版本、题目版本或讨论话题；`edu_preview_stage_publish` 以 `state='ACTIVE'` 和生成列 `active_stage_id` 保证同一阶段只有一个有效发布。学生大纲只读取有有效发布的阶段，详情接口在未发布或不在窗口内返回 423。
+- 时间轴同步：`POST /stages/update` 修改标题或开放/截止时间后，会同步已发布阶段的 `title` 与 `opens_at/closes_at`；学生端与教师时间轴保持一致。
+- 历史内容：升级前已发布的旧测验、资料、讨论不会自动生成预习阶段。升级后需在教师端「预习大纲」中重新发布；未重新发布的内容不会出现在新的学生预习大纲中。
 - 章节归属：`edu_resource.unit_id` 关联 `edu_course_unit(id, course_space_id)`，上传时传入的 `unitId` 会落库。
 - 章节与知识点正文：`edu_course_unit.content_text`、`edu_knowledge_point.content_text` 由第二组大纲服务统一保存，单条上限 4000 字；教师端详情接口按章节聚合子节、知识点、未归档资料、题目与学习进度。
 - 题目资源库：`edu_question_share` 以题目版本（`question_version_id`）为单位保存共享快照，`status` 为 `PUBLISHED/WITHDRAWN`，同一版本最多一条共享记录；引入时在当前课程生成题目副本，`edu_question.origin_share_id` 指向来源共享记录，不复制原课程的知识点关联。
@@ -79,7 +96,7 @@
 - 学生笔记：`edu_student_note` 按 `(binding_id, user_id)` 唯一，读写均取当前登录用户，只能访问本人笔记。
 - 公共资源库：`edu_public_resource_category/resource/version/page/favorite` 五张表独立于课程资源；加入课程时复制为当前课程的 `edu_resource`、版本、预览页与班级发布记录，之后与原公共资源互不影响。
 - 课程思政素材库：公共资源分类 `kind='IDEOLOGY'` 预置 6 个主题与 8 条种子素材；教学资源库列表与收藏/我的上传固定排除 `IDEOLOGY`，思政素材通过 `categoryKind=IDEOLOGY` 单独读取，允许教师直接上传、暂不审核。
-- 环节思政融入点：`edu_stage_ideology` 按 `(binding_id, stage_kind, stage_id, category_id)` 唯一，`category_id` 引用 `kind='IDEOLOGY'` 的分类作为思政元素，`note` 为融入说明；教师保存为整体覆盖，学生只读。资料环节的 `stage_id` 取资源 ID，习题取作业 ID，讨论取话题 ID。
+- 环节思政融入点：`edu_stage_ideology` 按 `(binding_id, stage_kind, stage_id, category_id)` 唯一，`category_id` 引用 `kind='IDEOLOGY'` 的分类作为思政元素，`note` 为融入说明；教师保存为整体覆盖，学生只读。`stage_id` 统一指向 `edu_preview_stage.id`，不再使用资源 ID、作业 ID 或话题 ID。
 - 课堂全员完成：`GET /analytics/class-completion` 只返回可统计环节（开启任务点的已发布资料、已发布必做预习任务、计分讨论）及完成学生 ID；前端按时间轴日期分组后对学生集合取交集，未开放环节不计入分母。
 - 课堂投影签名：`ClassroomResourceProvider.anonymousPreviewUrl` 生成 `/education/group3/public/previews/{releaseId}/{pageNo}` 相对地址，签名原文为 `releaseId|resourceVersionId|bindingId|sessionId|pageNo|exp`，`sig` 为 HMAC-SHA256 小写十六进制；`exp` 为 epoch 秒，默认有效期 120 秒。暂停（PAUSED）期间继续可投影，课堂结束（ENDED）后由第四组停止下发新链接，旧链接最迟在有效期结束失效。密钥取 `education.preview.sign-secret`，留空回退 `ruoyi.token.secret`。
 - 题目快照：公开版含 `questionId`、`questionVersionId`、`questionKind`、`stem`、`options`、`maxScore`；教师版在此基础上增加 `answer`、`explanation`。判分按选项值而非下标，兼容服务端选项顺序变化。
@@ -101,3 +118,5 @@
 课程思政相关接口已用教师、学生账号验证：教师可保存并读回资料、习题、讨论三类环节的融入点，学生只能读取本班数据，保存请求返回 403，非法环节返回 404；教学资源库列表不再出现思政素材，思政分类下可正常浏览与上传。课堂完成度接口已验证教师可读、学生返回 403，并核对 3 名在班学生、3 个习题环节下的全员完成人数。
 
 课堂资源契约已用真实发布数据验证：有效签名返回 `200 image/png`，错误签名返回 401，发布窗口已关闭返回 410；题目快照查询字段与 `edu_question_version` 表一致，单元测试覆盖签名篡改、过期、五种发布校验原因与教师版字段裁剪。
+
+本轮补充的预习阶段同步与恢复逻辑已纳入单元测试：`Group3DiscussionServiceTest` 覆盖测验环节改名和调整时间后同步 `edu_preview_stage` 与 `edu_preview_stage_publish`，`Group3PrestudyStageServiceTest` 覆盖空更新拒绝、截止时间校验以及恢复时激活最近发布并撤回冲突发布。`mvn -f backend/pom.xml test` 全量后端测试通过，前端 `npm run build:prod` 通过。本轮未重新连接 MySQL 执行全量安装脚本，`install-fresh.sql` 仅做表数量、重复定义和关键索引的静态检查。

@@ -12,13 +12,16 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import com.ruoyi.common.constant.HttpStatus;
@@ -74,7 +77,7 @@ class Group3DiscussionServiceTest
         when(access.isActiveStudent(CLASS_ID, USER_ID)).thenReturn(false);
 
         assertThrows(EduForbiddenException.class,
-                () -> service.topics(BINDING_ID, null, null, null, null, null));
+                () -> service.topics(BINDING_ID, null, null, null, null, null, null));
     }
 
     @Test
@@ -85,7 +88,7 @@ class Group3DiscussionServiceTest
         assertThrows(EduForbiddenException.class,
                 () -> service.createTopic(new Group3Requests.DiscussionTopic(BINDING_ID, null, null,
                         "标题", "正文", null, null, null, null, null, null, null, null, null,
-                        null, null, null, null)));
+                        null, null, null, null, null)));
 
     }
 
@@ -100,6 +103,46 @@ class Group3DiscussionServiceTest
 
         assertThrows(EduForbiddenException.class, () -> discussions.action(
                 new Group3Requests.DiscussionAction(BINDING_ID, TOPIC_ID, 7L, "score", 90)));
+    }
+
+    @Test
+    void teacherUpdatingQuizStageSyncsPrestudyStageAndWindow()
+    {
+        Group3AccessService bindingAccess = mock(Group3AccessService.class);
+        when(bindingAccess.requireTeacherBinding(BINDING_ID))
+                .thenReturn(Map.of("canPublish", true, "courseSpaceId", 1L));
+        Group3DiscussionService discussions = new Group3DiscussionService(mapper, bindingAccess);
+        Map<String, Object> assignment = new LinkedHashMap<>();
+        assignment.put("assignmentId", TOPIC_ID);
+        assignment.put("status", "PUBLISHED");
+        assignment.put("opensAtRaw", Group3Time.nowUtc().minusHours(1));
+        assignment.put("closesAtRaw", Group3Time.nowUtc().plusDays(1));
+        assignment.put("answerOpensAtRaw", Group3Time.nowUtc().plusDays(2));
+        when(mapper.selectAssignmentStage(BINDING_ID, TOPIC_ID)).thenReturn(assignment);
+        Map<String, Object> publish = new LinkedHashMap<>();
+        publish.put("stageId", 70001L);
+        publish.put("publishId", 80001L);
+        publish.put("lessonId", 90001L);
+        publish.put("opensAtRaw", Group3Time.nowUtc().minusHours(1));
+        publish.put("closesAtRaw", Group3Time.nowUtc().plusDays(1));
+        when(mapper.selectActiveStagePublishByAssignment(BINDING_ID, TOPIC_ID)).thenReturn(publish);
+        String newClosesAt = Instant.now().plus(3, ChronoUnit.DAYS).toString();
+        String newAnswerAt = Instant.now().plus(4, ChronoUnit.DAYS).toString();
+
+        discussions.updateStage(new Group3Requests.UpdateStage(BINDING_ID, "QUIZ", TOPIC_ID,
+                "新的预习标题", null, null, null, newClosesAt, newAnswerAt, null));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> stageCaptor = ArgumentCaptor.forClass(Map.class);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> publishCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(mapper).updatePreviewStage(stageCaptor.capture());
+        verify(mapper).updatePreviewStagePublish(publishCaptor.capture());
+        assertEquals("新的预习标题", stageCaptor.getValue().get("title"));
+        assertEquals(70001L, stageCaptor.getValue().get("stageId"));
+        assertEquals(80001L, publishCaptor.getValue().get("publishId"));
+        assertEquals(Group3Time.parseUtc(newClosesAt, "截止时间"),
+                publishCaptor.getValue().get("closesAt"));
     }
 
     @Test

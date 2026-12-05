@@ -413,6 +413,7 @@ public interface Group3Mapper
             @Param("courseSpaceId") Long courseSpaceId,
             @Param("userId") Long userId,
             @Param("keyword") String keyword,
+            @Param("searchType") String searchType,
             @Param("folderId") Long folderId,
             @Param("sort") String sort,
             @Param("scope") String scope,
@@ -422,6 +423,7 @@ public interface Group3Mapper
             @Param("bindingId") Long bindingId,
             @Param("userId") Long userId,
             @Param("keyword") String keyword,
+            @Param("searchType") String searchType,
             @Param("folderId") Long folderId,
             @Param("sort") String sort,
             @Param("scope") String scope);
@@ -432,6 +434,22 @@ public interface Group3Mapper
             @Param("userId") Long userId);
 
     int insertDiscussionTopic(Map<String, Object> row);
+
+    /** 写入话题「指定人」可见学生。 */
+    int insertDiscussionTopicTargets(
+            @Param("topicId") Long topicId,
+            @Param("bindingId") Long bindingId,
+            @Param("userIds") List<Long> userIds);
+
+    /** 指定人话题下该学生是否被授权查看。 */
+    int countDiscussionTopicTarget(
+            @Param("topicId") Long topicId,
+            @Param("userId") Long userId);
+
+    /** 软删除讨论话题。 */
+    int softDeleteDiscussionTopic(
+            @Param("bindingId") Long bindingId,
+            @Param("topicId") Long topicId);
 
     int updateDiscussionTopicSettings(Map<String, Object> row);
 
@@ -588,9 +606,12 @@ public interface Group3Mapper
     List<Map<String, Object>> selectStageIdeologyPoints(
             @Param("bindingId") Long bindingId,
             @Param("stageKind") String stageKind,
-            @Param("stageId") Long stageId);
+            @Param("stageId") Long stageId,
+            @Param("student") boolean student);
 
-    List<Map<String, Object>> selectAllStageIdeologyPoints(@Param("bindingId") Long bindingId);
+    List<Map<String, Object>> selectAllStageIdeologyPoints(
+            @Param("bindingId") Long bindingId,
+            @Param("student") boolean student);
 
     /**
      * 逐学生 × 逐环节的完成明细，用于教师端统计“完成本堂课全部环节的学生人数”。
@@ -607,15 +628,104 @@ public interface Group3Mapper
 
     Long selectIdeologyCategoryId(@Param("categoryId") Long categoryId);
 
-    int countStageResource(
+    int countPreviewStage(
             @Param("bindingId") Long bindingId,
-            @Param("resourceId") Long resourceId);
+            @Param("stageKind") String stageKind,
+            @Param("stageId") Long stageId);
 
-    int countStageQuiz(
+    /* ========== P0 预习环节大纲与按课次发布 ========== */
+
+    List<Map<String, Object>> selectPreviewStages(@Param("bindingId") Long bindingId);
+
+    Map<String, Object> selectPreviewStage(
+            @Param("bindingId") Long bindingId,
+            @Param("stageId") Long stageId);
+
+    int selectMaxPreviewStageSort(
+            @Param("bindingId") Long bindingId,
+            @Param("unitId") Long unitId);
+
+    int insertPreviewStage(Map<String, Object> row);
+
+    int updatePreviewStage(Map<String, Object> row);
+
+    int archivePreviewStage(
+            @Param("bindingId") Long bindingId,
+            @Param("stageId") Long stageId);
+
+    Map<String, Object> selectActiveStagePublish(
+            @Param("bindingId") Long bindingId,
+            @Param("stageId") Long stageId);
+
+    Map<String, Object> selectActiveStagePublishByAssignment(
             @Param("bindingId") Long bindingId,
             @Param("assignmentId") Long assignmentId);
 
-    int countStageDiscussion(
+    Map<String, Object> selectActiveStagePublishByRelease(
+            @Param("bindingId") Long bindingId,
+            @Param("releaseId") Long releaseId);
+
+    Map<String, Object> selectActiveStagePublishByResourceVersion(
+            @Param("bindingId") Long bindingId,
+            @Param("resourceVersionId") Long resourceVersionId);
+
+    Map<String, Object> selectActiveStagePublishByTopic(
             @Param("bindingId") Long bindingId,
             @Param("topicId") Long topicId);
+
+    Map<String, Object> selectLatestStagePublishByAssignment(
+            @Param("bindingId") Long bindingId,
+            @Param("assignmentId") Long assignmentId);
+
+    Map<String, Object> selectLatestStagePublishByRelease(
+            @Param("bindingId") Long bindingId,
+            @Param("releaseId") Long releaseId);
+
+    Map<String, Object> selectLatestStagePublishByTopic(
+            @Param("bindingId") Long bindingId,
+            @Param("topicId") Long topicId);
+
+    Long selectActiveReleaseIdByVersion(
+            @Param("bindingId") Long bindingId,
+            @Param("resourceVersionId") Long resourceVersionId);
+
+    Long selectActiveReleaseIdByResource(
+            @Param("bindingId") Long bindingId,
+            @Param("resourceId") Long resourceId);
+
+    Long selectLatestReleaseIdByResource(
+            @Param("bindingId") Long bindingId,
+            @Param("resourceId") Long resourceId);
+
+    int updateReleaseWindow(Map<String, Object> row);
+
+    int updatePreviewStagePublish(Map<String, Object> row);
+
+    int restorePreviewStage(
+            @Param("bindingId") Long bindingId,
+            @Param("stageId") Long stageId);
+
+    int restorePreviewStagePublish(
+            @Param("publishId") Long publishId,
+            @Param("bindingId") Long bindingId);
+
+    List<Map<String, Object>> selectActiveStagePublishesByLesson(
+            @Param("bindingId") Long bindingId,
+            @Param("lessonId") Long lessonId);
+
+    int insertPreviewStagePublish(Map<String, Object> row);
+
+    int withdrawPreviewStagePublish(
+            @Param("publishId") Long publishId,
+            @Param("bindingId") Long bindingId);
+
+    int publishDiscussionTopicForStage(Map<String, Object> row);
+
+    int withdrawDiscussionTopicForStage(
+            @Param("bindingId") Long bindingId,
+            @Param("topicId") Long topicId);
+
+    List<Map<String, Object>> selectStudentPrestudySubmitted(
+            @Param("bindingId") Long bindingId,
+            @Param("userId") Long userId);
 }

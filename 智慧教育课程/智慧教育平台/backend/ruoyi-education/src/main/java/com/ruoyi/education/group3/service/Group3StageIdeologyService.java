@@ -38,9 +38,10 @@ public class Group3StageIdeologyService
     public List<Map<String, Object>> points(Long bindingId, String stageKind, Long stageId)
     {
         accessService.requireAnyBinding(bindingId);
+        boolean teacher = Group3Security.isTeacher();
         String kind = normalizeKind(stageKind);
-        requireStage(bindingId, kind, stageId);
-        return mapper.selectStageIdeologyPoints(bindingId, kind, stageId);
+        requireStage(bindingId, kind, stageId, teacher);
+        return mapper.selectStageIdeologyPoints(bindingId, kind, stageId, !teacher);
     }
 
     /**
@@ -49,7 +50,7 @@ public class Group3StageIdeologyService
     public List<Map<String, Object>> allPoints(Long bindingId)
     {
         accessService.requireAnyBinding(bindingId);
-        return mapper.selectAllStageIdeologyPoints(bindingId);
+        return mapper.selectAllStageIdeologyPoints(bindingId, !Group3Security.isTeacher());
     }
 
     /**
@@ -62,7 +63,7 @@ public class Group3StageIdeologyService
         Map<String, Object> binding = accessService.requireTeacherBinding(bindingId);
         Long courseSpaceId = Group3AccessService.asLong(binding.get("courseSpaceId"));
         String kind = normalizeKind(stageKind);
-        requireStage(bindingId, kind, stageId);
+        requireStage(bindingId, kind, stageId, true);
 
         List<Map<String, Object>> rows = normalizePoints(points);
         Long userId = Group3Security.currentUserId();
@@ -80,7 +81,7 @@ public class Group3StageIdeologyService
             insert.put("createdByUserId", userId);
             mapper.insertStageIdeologyPoint(insert);
         }
-        return mapper.selectStageIdeologyPoints(bindingId, kind, stageId);
+        return mapper.selectStageIdeologyPoints(bindingId, kind, stageId, false);
     }
 
     private List<Map<String, Object>> normalizePoints(List<Map<String, Object>> points)
@@ -129,21 +130,26 @@ public class Group3StageIdeologyService
         return kind;
     }
 
-    private void requireStage(Long bindingId, String stageKind, Long stageId)
+    private void requireStage(Long bindingId, String stageKind, Long stageId, boolean teacher)
     {
         if (stageId == null || stageId <= 0)
         {
             throw new ServiceException("缺少环节标识", HttpStatus.BAD_REQUEST);
         }
-        int count = switch (stageKind)
+        if (teacher)
         {
-            case "RESOURCE" -> mapper.countStageResource(bindingId, stageId);
-            case "QUIZ" -> mapper.countStageQuiz(bindingId, stageId);
-            default -> mapper.countStageDiscussion(bindingId, stageId);
-        };
-        if (count <= 0)
+            if (mapper.countPreviewStage(bindingId, stageKind, stageId) <= 0)
+            {
+                throw new ServiceException("环节不存在或不属于当前教学班", HttpStatus.NOT_FOUND);
+            }
+            return;
+        }
+        // 学生只能读取已向本班公布、且底层内容仍然有效的环节。
+        Map<String, Object> stage = mapper.selectPreviewStage(bindingId, stageId);
+        if (stage == null || !stageKind.equals(String.valueOf(stage.get("stageKind")))
+                || stage.get("publishId") == null)
         {
-            throw new ServiceException("环节不存在或不属于当前教学班", HttpStatus.NOT_FOUND);
+            throw new ServiceException("环节不存在或未向学生公布", HttpStatus.NOT_FOUND);
         }
     }
 }

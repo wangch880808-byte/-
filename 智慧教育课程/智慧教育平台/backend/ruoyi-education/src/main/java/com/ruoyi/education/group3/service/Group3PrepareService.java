@@ -1140,6 +1140,10 @@ public class Group3PrepareService implements PreviewTaskProvider
 
     private LocalDateTime localTime(Object value)
     {
+        if (value == null)
+        {
+            return null;
+        }
         if (value instanceof Timestamp timestamp)
         {
             return timestamp.toLocalDateTime();
@@ -1147,6 +1151,10 @@ public class Group3PrepareService implements PreviewTaskProvider
         if (value instanceof LocalDateTime localDateTime)
         {
             return localDateTime;
+        }
+        if (value instanceof java.util.Date date)
+        {
+            return new Timestamp(date.getTime()).toLocalDateTime();
         }
         throw new ServiceException("服务端时间字段异常", HttpStatus.ERROR);
     }

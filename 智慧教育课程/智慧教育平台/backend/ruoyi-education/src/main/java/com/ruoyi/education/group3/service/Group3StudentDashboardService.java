@@ -272,6 +272,12 @@ public class Group3StudentDashboardService
         grouped.forEach((assignmentId, row) -> {
             boolean submitted = Boolean.TRUE.equals(row.get("submitted"));
             Map<String, Object> item = baseItem(row, "QUIZ", "预习任务", assignmentId);
+            Map<String, Object> publish = mapper.selectActiveStagePublishByAssignment(
+                    bindingId, assignmentId);
+            if (publish != null)
+            {
+                item.put("stageId", publish.get("stageId"));
+            }
             item.put("completed", submitted);
             item.put("progress", submitted ? 100 : 0);
             item.put("progressText", submitted ? "已提交" : "未提交");
@@ -293,7 +299,7 @@ public class Group3StudentDashboardService
                     (int) longValue(row.get("postCount")));
         }
         List<Map<String, Object>> result = new ArrayList<>();
-        for (Map<String, Object> topic : safe(discussionService.topics(bindingId, null, null, null, null, null)))
+        for (Map<String, Object> topic : safe(discussionService.topics(bindingId, null, null, null, null, null, null)))
         {
             if (!flag(topic.get("scoreEnabled")))
             {

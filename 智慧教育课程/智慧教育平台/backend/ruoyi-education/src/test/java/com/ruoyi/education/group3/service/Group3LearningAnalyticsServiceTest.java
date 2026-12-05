@@ -76,7 +76,7 @@ class Group3LearningAnalyticsServiceTest
         when(prepareService.teacherPreviewTasks(BINDING_ID)).thenReturn(List.of(
                 row("assignmentId", 2001L, "title", "预习任务", "opensAt", "2026-11-02T00:00:00.000Z"),
                 row("assignmentId", 2001L, "title", "预习任务", "opensAt", "2026-11-02T00:00:00.000Z")));
-        when(discussionService.topics(BINDING_ID, null, null, null, null, null)).thenReturn(List.of(
+        when(discussionService.topics(BINDING_ID, null, null, null, null, null, null)).thenReturn(List.of(
                 row("topicId", 3001L, "title", "计分讨论", "scoreEnabled", 1,
                         "opensAt", "2026-11-03T00:00:00.000Z"),
                 row("topicId", 3002L, "title", "普通讨论", "scoreEnabled", 0)));
